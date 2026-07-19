@@ -16,13 +16,13 @@ Read /absolute/path/to/lab-publication-profile/SKILL.md and follow it to search 
 
 ## Operating Model
 
-The agent should search structured publication databases (OpenAlex, Semantic Scholar, PubMed, Crossref, preprint servers) using lab identity fields. Every publication candidate must preserve source provenance. Publication matching must not rely on PI name alone — consider affiliation, coauthor overlap, topic overlap, and same-name ambiguity.
+The agent should search structured publication databases (OpenAlex, Semantic Scholar, PubMed, Crossref, preprint servers) using lab identity fields. Retrieval is documentation-driven: the agent calls each source's HTTP API directly (via `curl`) following the per-source reference files in `references/sources/`, and normalizes responses into `publication_candidates.jsonl`. Every publication candidate must preserve source provenance. Publication matching must not rely on PI name alone — consider affiliation, coauthor overlap, topic overlap, and same-name ambiguity.
 
 Ambiguous publications must remain separate from confirmed or likely publications and must not appear in research summaries.
 
 Google Scholar must not be used as an automated primary source.
 
-For detailed guidance on how a real source adapter should conform to the existing schema (per-source identifiers, dedup key precedence, failure classification, and PubMed/Google-Scholar rules), see `references/publication-profile-contract.md` → "Adapter Roadmap (not yet implemented)".
+For per-source endpoints, parameters, rate limits, response shapes, lab retrieval recipes, and candidate field mappings, see the reference files in `references/sources/`. For the retrieval contract (dedup key precedence, failure classification, PubMed/Google-Scholar rules, Unpaywall OA enrichment), see `references/publication-profile-contract.md` → "Live Source Retrieval".
 
 ## Tiered Source Search
 
@@ -38,7 +38,7 @@ The agent should check Tier 0 (lab website publications) first, then evaluate Ti
 
 | Script | Purpose |
 | --- | --- |
-| `lab-publication-profile/templates/scripts/run_publication_profile.py` | Produces search plan, candidates, curated publications, evidence, audit, and themes from fixtures or adapted API adapters |
+| `lab-publication-profile/templates/scripts/run_publication_profile.py` | Produces search plan, candidates, curated publications, evidence, audit, and themes from fixture or live-retrieved `publication_candidates.jsonl` |
 | `lab-publication-profile/templates/scripts/audit_publication_profile.py` | Audits artifacts and writes `publication_audit.json` |
 | `lab-publication-profile/scripts/validate_publication_profile_artifacts.py` | Validates artifacts against contract (no mutation) |
 
@@ -65,9 +65,9 @@ python lab-publication-profile/scripts/validate_publication_profile_artifacts.py
 
 1. Read lab identity and optional site evidence.
 2. Create `publication_search_plan.json` with tiered source selection rationale.
-3. Check Tier 0 (lab website) first, then search Tier 1 sources, collect candidates.
-4. Evaluate Tier 1 sufficiency. If insufficient, activate Tier 2.
-5. Audit PI/lab attribution and classify into match tiers.
+3. Check Tier 0 (lab website) first, then search Tier 1 sources via live retrieval (read `references/sources/<db>.md` before each source), writing real candidates into the artifact directory's `publication_candidates.jsonl`.
+4. Run the template runner with `--fixtures <artifact dir>` to produce the deterministic curation/audit/theme baseline; evaluate Tier 1 sufficiency. If insufficient, activate Tier 2.
+5. Audit PI/lab attribution and classify into match tiers; refine match rationales with agent judgment.
 6. Write `publication_audit.json` and verify status.
 7. If sufficient, synthesize confirmed and likely publications into `research_theme_profile.json`.
 8. If insufficient, report clearly and do not fabricate themes.

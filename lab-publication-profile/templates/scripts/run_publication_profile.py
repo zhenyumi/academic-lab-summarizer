@@ -1,8 +1,9 @@
-﻿"""Copyable template to run lab-publication-profile from synthetic fixtures or real API adapters.
+﻿"""Copyable template to run lab-publication-profile from publication candidates.
 
 This template is stdlib-only and does not perform network requests.
-For real runs, copy into <run>/tools/ and add source adapters for OpenAlex,
-Semantic Scholar, PubMed, Crossref, etc. using the same output schema.
+For real runs, retrieve candidates via the live retrieval flow documented in
+references/sources/, write them to publication_candidates.jsonl in the output
+directory, then run this script with --fixtures pointing at that directory.
 """
 
 from __future__ import annotations
@@ -755,7 +756,7 @@ def run(input_path: Path, output_dir: Path, fixture_dir: Path | None = None) -> 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Run lab-publication-profile from synthetic fixtures or real API adapters."
+        description="Run lab-publication-profile from publication candidates (synthetic fixtures or live retrieval output)."
     )
     parser.add_argument(
         "--input", type=Path, required=True,
