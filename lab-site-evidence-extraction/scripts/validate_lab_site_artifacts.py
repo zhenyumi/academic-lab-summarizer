@@ -17,8 +17,8 @@ from urllib.parse import urlparse
 
 
 ALLOWED_CLAIM_TYPES = {
-    "research_direction", "pi_info", "lab_member",
-    "publication_ref", "position_signal", "lab_url",
+    "research_direction", "pi_info", "lab_member", "alumni",
+    "publication_ref", "position_signal", "funding_signal", "lab_url",
     "facility", "other",
 }
 
@@ -136,7 +136,7 @@ def _validate_lab_site_evidence(rows: list[dict[str, Any]]) -> list[str]:
             errors.append(f"{row_label} invalid extraction_status: {row['extraction_status']}")
         if row.get("confidence") and row["confidence"] not in ALLOWED_CONFIDENCE:
             errors.append(f"{row_label} invalid confidence: {row['confidence']}")
-        if row.get("claim_type") == "research_direction" and row.get("extraction_status") == "extracted":
+        if row.get("claim_type") == "research_direction" and row.get("extraction_status") in {"extracted", "partial", "unavailable"}:
             has_research_direction = True
     if rows and not has_research_direction:
         errors.append("lab_site_evidence.jsonl: missing research_direction evidence")

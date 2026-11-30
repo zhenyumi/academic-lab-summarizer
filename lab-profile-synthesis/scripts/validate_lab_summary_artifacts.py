@@ -335,7 +335,7 @@ def validate_artifacts(artifact_dir: Path, sample_names: bool = False) -> list[s
 
     fa_path = resolve_path(artifact_dir, "lab_summary_assessment.json", sample_names)
     if fa_path:
-        validate_fit_assessment(load_json(fa_path), site_evidence_ids, all_pub_ids, errors)
+        validate_fit_assessment(load_json(fa_path), site_evidence_ids, confirmed_ids | likely_ids, errors)
     else:
         errors.append("lab_summary_assessment.json: not found")
 

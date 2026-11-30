@@ -7,6 +7,7 @@ No network calls. Copy into <run>/tools/ and adapt for real runs.
 """
 
 import argparse
+from datetime import datetime
 import json
 import re
 from pathlib import Path
@@ -157,7 +158,7 @@ def audit(artifact_dir: Path) -> dict:
         if _REVIEW_RE.search(title):
             review_in_important.append(title[:80])
         year = pub.get("year") or 0
-        if year > 0 and year < 2022:
+        if year > 0 and year < (datetime.now().year - 5):
             old_in_important.append(f"{title[:60]} ({year})")
 
     if erratum_in_important:

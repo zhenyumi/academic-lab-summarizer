@@ -15,6 +15,7 @@ No network calls. Copy into <run>/tools/ and adapt for real runs.
 """
 
 import argparse
+from datetime import datetime
 import json
 import re
 from pathlib import Path
@@ -64,7 +65,7 @@ def find_fixture(fixtures_dir: Path | None, canonical: str, sample: str) -> Path
 
 
 POSITION_KEYWORDS: list[tuple[str, list[str]]] = [
-    ("postdoc", ["postdoc", "postdoctoral", "post-doctoral", "fellow"]),
+    ("postdoc", ["postdoc", "postdoctoral", "post-doctoral", "postdoc fellow", "postdoctoral fellow", "research fellow"]),
     ("phd", ["phd position", "phd", "ph.d", "ph.d.", "doctoral", "graduate student"]),
     ("masters", ["master", "msc", "m.s."]),
     ("undergraduate", ["undergraduate", "intern", "summer student"]),
@@ -75,12 +76,16 @@ POSITION_KEYWORDS: list[tuple[str, list[str]]] = [
 ]
 
 APPLICATION_SIGNAL_KEYWORDS = [
-    "apply", "application", "send cv", "send your cv", "deadline", "start date",
-    "starting", "position available", "opening", "we are seeking", "we are recruiting",
-    "fall", "spring", "summer", "2025", "2026", "2027",
+    "apply", "application", "accepting applications", "send cv", "send your cv",
+    "cover letter", "submit", "deadline", "start date", "position available",
+    "opening", "openings", "we are seeking", "we are recruiting", "we are looking for",
 ]
 
 CLOSED_KEYWORDS = ["closed", "filled", "deadline passed", "no longer accepting"]
+PAST_NEWS_KEYWORDS = [
+    "joined the lab", "joined our lab", "welcomed", "congratulations to",
+    "was awarded", "graduated", "defended",
+]
 
 
 def classify_position(snippet: str) -> str:
@@ -100,10 +105,10 @@ def classify_position_strength(snippet: str, category: str, quality: str) -> str
     if any(keyword in text for keyword in CLOSED_KEYWORDS):
         return "closed_or_past"
     has_application_signal = any(keyword in text for keyword in APPLICATION_SIGNAL_KEYWORDS)
+    if any(keyword in text for keyword in PAST_NEWS_KEYWORDS) and not has_application_signal:
+        return "none"
     if category != "other" and has_application_signal and quality in ("research_description", "profile_snippet"):
         return "confirmed_opening"
-    if category != "other" and has_application_signal:
-        return "likely_opening"
     if category != "other":
         return "likely_opening"
     return "generic_recruitment"
@@ -171,11 +176,357 @@ def build_position_signals(site_evidence: list[dict], lab_id: str) -> dict:
     else:
         overall = "none"
 
+    postdoc_strengths = [
+        s["signal_strength"] for s in signals
+        if s.get("position_category") == "postdoc"
+    ]
+    if "confirmed_opening" in postdoc_strengths:
+        postdoc_overall = "confirmed_opening"
+    elif "likely_opening" in postdoc_strengths:
+        postdoc_overall = "likely_opening"
+    elif "closed_or_past" in postdoc_strengths:
+        postdoc_overall = "closed_or_past"
+    else:
+        postdoc_overall = "none"
+
     return {
         "lab_id": lab_id,
         "signals": signals,
         "overall_position_signal": overall,
+        "postdoc_position_signal": postdoc_overall,
         "notes": f"Found {len(signals)} position signal(s).",
+    }
+
+
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+_TITLE_RE = re.compile(
+    r"\b((?:Assistant|Associate|Full|Clinical|Research)?\s*Professor(?:\s+of\s+[A-Za-z &]+)?|"
+    r"Principal Investigator|Group Leader|Director|Investigator)\b",
+    re.IGNORECASE,
+)
+
+_MODEL_SYSTEM_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("Mouse", re.compile(r"\b(mouse|mice|murine|mus musculus)\b", re.I)),
+    ("Rat", re.compile(r"\b(rat|rats|rattus)\b", re.I)),
+    ("Zebrafish", re.compile(r"\b(zebrafish|danio rerio)\b", re.I)),
+    ("Non-human primate", re.compile(r"\b(macaque|marmoset|primate|nhp)\b", re.I)),
+    ("Drosophila", re.compile(r"\b(drosophila|fruit fly)\b", re.I)),
+    ("C. elegans", re.compile(r"\b(c\.?\s*elegans|caenorhabditis)\b", re.I)),
+    ("Human / Clinical cohort", re.compile(r"\b(human|patient|patients|participant|participants|cohort|postmortem)\b", re.I)),
+    ("Human iPSC / Organoids", re.compile(r"\b(ipsc|induced pluripotent|organoid|organoids)\b", re.I)),
+    ("Cell culture / In vitro", re.compile(r"\b(primary culture|cell line|in vitro|slice|ex vivo)\b", re.I)),
+]
+
+_TECHNIQUE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("Two-photon / Calcium imaging", re.compile(r"\b(two[\-\s]?photon|2p\b|calcium imaging|gcamp|miniscope)\b", re.I)),
+    ("Electrophysiology / Patch-clamp", re.compile(r"\b(electrophysiolog\w*|patch[\-\s]?clamp|whole[\-\s]?cell|lfp|field potential)\b", re.I)),
+    ("In vivo recording / Neuropixels", re.compile(r"\b(neuropixels|tetrode|multi[\-\s]?electrode|silicon probe|spike sorting)\b", re.I)),
+    ("Optogenetics / Chemogenetics", re.compile(r"\b(optogenetic\w*|chemogenetic\w*|dreadd|channelrhodopsin)\b", re.I)),
+    ("Single-cell / Spatial transcriptomics", re.compile(r"\b(single[\-\s]?cell|scrna|snrna|spatial transcriptom\w*|rna[\-\s]?seq|transcriptomic\w*)\b", re.I)),
+    ("CRISPR / Gene editing", re.compile(r"\b(crispr|cas9|knockout|knock[\-\s]?in|gene editing)\b", re.I)),
+    ("Live / Confocal microscopy", re.compile(r"\b(live imaging|confocal|light[\-\s]?sheet|super[\-\s]?resolution|microscopy)\b", re.I)),
+    ("Viral tracing / Connectomics", re.compile(r"\b(viral tracing|rabies|aav|connectom\w*|electron microscopy)\b", re.I)),
+    ("fMRI / EEG / MEG", re.compile(r"\b(fmri|functional mri|eeg|meg\b|neuroimaging|tractography)\b", re.I)),
+    ("Behavioral assays", re.compile(r"\b(behavior\w*|behaviour\w*|maze|operant|conditioning|task)\b", re.I)),
+    ("Computational modeling / ML", re.compile(r"\b(computational model\w*|machine learning|deep learning|neural network|bayesian|decoding)\b", re.I)),
+    ("Proteomics / Mass spec", re.compile(r"\b(proteomic\w*|mass spectrometry|lc[\-\s]?ms)\b", re.I)),
+    ("Flow cytometry / FACS", re.compile(r"\b(flow cytometry|facs)\b", re.I)),
+    ("Histology / IHC", re.compile(r"\b(immunohistochem\w*|immunofluorescen\w*|histolog\w*|in situ hybridization|fish\b)\b", re.I)),
+]
+
+_SITE_FUNDING_RE = re.compile(
+    r"\b(grant|grants|funding|funded by|supported by|nih|nsf|ninds|nimh|nia|nida|"
+    r"r01|u01|r35|k99|erc|horizon|wellcome|hhmi|simons|sfari|mrc|ukri|bbsrc|dfg|"
+    r"nsfc|nhmrc|cihr|jsps|kakenhi|snsf|anr|foundation|endowment|endowed|"
+    r"fellowship|sponsor\w*|brain initiative|chan zuckerberg|czi|allen institute|"
+    r"max planck|intramural|pharma|biotech)\b",
+    re.I,
+)
+
+
+def extract_pi_details(site_evidence: list[dict]) -> dict[str, str]:
+    pi_title = ""
+    pi_email = ""
+    for ev in site_evidence:
+        if ev.get("claim_type") != "pi_info":
+            continue
+        snippet = ev.get("snippet", "") or ""
+        if not pi_email:
+            m_email = _EMAIL_RE.search(snippet)
+            if m_email:
+                pi_email = m_email.group(0)
+        if not pi_title:
+            m_title = _TITLE_RE.search(snippet)
+            if m_title:
+                pi_title = re.sub(r"\s+", " ", m_title.group(1)).strip()
+    return {"pi_title": pi_title, "pi_email": pi_email}
+
+
+def extract_research_summary(site_evidence: list[dict]) -> str:
+    snippets = [
+        re.sub(r"\s+", " ", (ev.get("snippet") or "")).strip()
+        for ev in site_evidence
+        if ev.get("claim_type") == "research_direction"
+        and ev.get("extraction_status") in ("extracted", "partial")
+        and (ev.get("snippet") or "").strip()
+    ]
+    if not snippets:
+        return ""
+    joined = " ".join(snippets[:2])
+    if len(joined) > 450:
+        return joined[:447].rstrip() + "..."
+    return joined
+
+
+def extract_team_summary(site_evidence: list[dict]) -> dict:
+    postdocs = 0
+    phd_students = 0
+    research_staff = 0
+    undergrads_masters = 0
+    other_members = 0
+    alumni_count = 0
+    alumni_highlights: list[str] = []
+    member_refs: list[str] = []
+
+    for ev in site_evidence:
+        eid = ev.get("evidence_id")
+        ctype = ev.get("claim_type")
+        snippet = (ev.get("snippet") or "").strip()
+        low = snippet.lower()
+        if ctype == "lab_member" and ev.get("extraction_status") in ("extracted", "partial"):
+            if isinstance(eid, int):
+                member_refs.append(f"site:{eid}")
+            if any(k in low for k in ("postdoc", "post-doc", "postdoctoral", "research fellow")):
+                postdocs += 1
+            elif any(k in low for k in ("phd", "ph.d", "doctoral", "graduate student")):
+                phd_students += 1
+            elif any(k in low for k in ("technician", "research assistant", "lab manager", "staff scientist", "research associate")):
+                research_staff += 1
+            elif any(k in low for k in ("undergraduate", "master", "msc", "intern")):
+                undergrads_masters += 1
+            else:
+                other_members += 1
+        elif ctype == "alumni" and ev.get("extraction_status") in ("extracted", "partial"):
+            alumni_count += 1
+            if isinstance(eid, int):
+                member_refs.append(f"site:{eid}")
+            if snippet and len(alumni_highlights) < 5:
+                alumni_highlights.append(snippet[:180])
+
+    total_observed = postdocs + phd_students + research_staff + undergrads_masters + other_members
+    return {
+        "total_current_observed": total_observed,
+        "postdocs": postdocs,
+        "phd_students": phd_students,
+        "research_staff": research_staff,
+        "undergrads_masters": undergrads_masters,
+        "other_members": other_members,
+        "alumni_count": alumni_count,
+        "alumni_highlights": alumni_highlights,
+        "evidence_refs": member_refs[:6],
+    }
+
+
+def extract_methods_and_models(site_evidence: list[dict], curated: dict) -> dict:
+    model_systems: list[str] = []
+    core_techniques: list[str] = []
+    refs: list[str] = []
+
+    site_texts: list[tuple[str, str]] = []
+    for ev in site_evidence:
+        if ev.get("claim_type") in ("research_direction", "facility", "pi_info") and ev.get("extraction_status") in ("extracted", "partial"):
+            eid = ev.get("evidence_id")
+            ref = f"site:{eid}" if isinstance(eid, int) else ""
+            site_texts.append((ref, ev.get("snippet") or ""))
+
+    pub_texts: list[tuple[str, str]] = []
+    for c in curated_list(curated):
+        if c.get("match_tier") in ("confirmed", "likely"):
+            cid = c.get("candidate_id")
+            text = f"{c.get('title', '')} {c.get('abstract', '')}"
+            if isinstance(cid, int):
+                pub_texts.append((f"pub:{cid}", text))
+
+    all_texts = site_texts + pub_texts
+    for label, pat in _MODEL_SYSTEM_PATTERNS:
+        matched_refs = [ref for ref, txt in all_texts if pat.search(txt)]
+        if matched_refs:
+            model_systems.append(label)
+            for r in matched_refs[:2]:
+                if r and r not in refs:
+                    refs.append(r)
+
+    for label, pat in _TECHNIQUE_PATTERNS:
+        matched_refs = [ref for ref, txt in all_texts if pat.search(txt)]
+        if matched_refs:
+            core_techniques.append(label)
+            for r in matched_refs[:2]:
+                if r and r not in refs:
+                    refs.append(r)
+
+    return {
+        "model_systems": model_systems,
+        "core_techniques": core_techniques,
+        "evidence_refs": refs[:8],
+    }
+
+
+def _extract_pi_surname(pi_name: str) -> str:
+    clean = (pi_name or "").strip()
+    if not clean:
+        return ""
+    if "," in clean:
+        return clean.split(",", 1)[0].strip().lower()
+    return clean.split()[-1].strip(".").lower()
+
+
+def extract_publication_trajectory(curated: dict, pi_name: str, current_year: int) -> dict:
+    cl = [c for c in curated_list(curated) if c.get("match_tier") in ("confirmed", "likely")]
+    yearly_counts: dict[str, int] = {}
+    senior_count = 0
+    recent_preprints: list[dict] = []
+    surname = _extract_pi_surname(pi_name)
+
+    for c in cl:
+        yr = c.get("year")
+        if isinstance(yr, int):
+            yearly_counts[str(yr)] = yearly_counts.get(str(yr), 0) + 1
+        is_senior = c.get("pi_is_senior_author")
+        if is_senior is None:
+            pos = c.get("author_position")
+            if pos in ("last", "corresponding"):
+                is_senior = True
+            else:
+                authors = c.get("authors") or []
+                is_senior = bool(surname and authors and surname in str(authors[-1]).lower())
+        if is_senior:
+            senior_count += 1
+        if c.get("publication_type") == "preprint" and isinstance(yr, int) and yr >= current_year - 2:
+            recent_preprints.append({
+                "candidate_id": c.get("candidate_id"),
+                "title": c.get("title", ""),
+                "year": yr,
+                "source_db": c.get("source_db", "preprint"),
+            })
+
+    yearly_counts = dict(sorted(yearly_counts.items()))
+    senior_ratio = round(senior_count / len(cl), 2) if cl else 0.0
+    return {
+        "yearly_counts": yearly_counts,
+        "total_confirmed_likely": len(cl),
+        "senior_author_count": senior_count,
+        "senior_author_ratio": senior_ratio,
+        "recent_preprints_count": len(recent_preprints),
+        "recent_preprints": recent_preprints[:5],
+    }
+
+
+def build_funding_summary(
+    site_evidence: list[dict],
+    curated: dict,
+    funding_records: list[dict],
+    current_year: int,
+) -> dict:
+    active_grants: list[dict] = []
+    historical_grants: list[dict] = []
+    non_grant_support: list[dict] = []
+    pub_ack_funders: dict[str, dict] = {}
+    evidence_refs: list[str] = []
+
+    for rec in funding_records or []:
+        ftype = rec.get("funding_type", "government_grant")
+        status = rec.get("status", "unknown")
+        entry = {
+            "funder": rec.get("funder", "Unknown"),
+            "award_id": rec.get("award_id", ""),
+            "title": rec.get("title", ""),
+            "funding_type": ftype,
+            "status": status,
+            "start_date": rec.get("start_date", ""),
+            "end_date": rec.get("end_date", ""),
+            "amount": rec.get("amount"),
+            "currency": rec.get("currency", ""),
+            "source_db": rec.get("source_db", ""),
+            "source_url": rec.get("source_url", ""),
+        }
+        if ftype in ("institutional_intramural", "foundation", "industry_partnership", "fellowship_support") and status != "historical":
+            non_grant_support.append(entry)
+        elif status == "active":
+            active_grants.append(entry)
+        elif status == "historical":
+            historical_grants.append(entry)
+        else:
+            if ftype in ("institutional_intramural", "foundation", "industry_partnership", "fellowship_support"):
+                non_grant_support.append(entry)
+            else:
+                historical_grants.append(entry)
+
+    site_funding_items: list[dict] = []
+    for ev in site_evidence:
+        eid = ev.get("evidence_id")
+        snippet = ev.get("snippet", "") or ""
+        if ev.get("claim_type") == "funding_signal" or _SITE_FUNDING_RE.search(snippet):
+            ref = f"site:{eid}" if isinstance(eid, int) else ""
+            if ref and ref not in evidence_refs:
+                evidence_refs.append(ref)
+            site_funding_items.append({
+                "evidence_ref": ref,
+                "source_url": ev.get("source_url", ""),
+                "snippet": snippet[:220],
+            })
+
+    for c in curated_list(curated):
+        if c.get("match_tier") not in ("confirmed", "likely"):
+            continue
+        acks = c.get("funding_acknowledgments") or []
+        yr = c.get("year")
+        cid = c.get("candidate_id")
+        for ack in acks:
+            if isinstance(ack, dict):
+                funder = (ack.get("funder") or ack.get("agency") or "").strip()
+                award = (ack.get("award_id") or ack.get("grant_id") or "").strip()
+            else:
+                funder = str(ack).strip()
+                award = ""
+            if not funder:
+                continue
+            key = funder.lower()
+            bucket = pub_ack_funders.setdefault(key, {
+                "funder": funder,
+                "award_ids": [],
+                "years": [],
+                "pub_refs": [],
+            })
+            if award and award not in bucket["award_ids"]:
+                bucket["award_ids"].append(award)
+            if isinstance(yr, int) and yr not in bucket["years"]:
+                bucket["years"].append(yr)
+            if cid is not None:
+                pref = f"pub:{cid}"
+                if pref not in bucket["pub_refs"]:
+                    bucket["pub_refs"].append(pref)
+                if pref not in evidence_refs and len(evidence_refs) < 8:
+                    evidence_refs.append(pref)
+
+    pub_funders_list = sorted(
+        pub_ack_funders.values(),
+        key=lambda x: (max(x["years"]) if x["years"] else 0, len(x["pub_refs"])),
+        reverse=True,
+    )
+    for pf in pub_funders_list:
+        pf["years"] = sorted(pf["years"])
+
+    return {
+        "active_grants": active_grants,
+        "historical_grants": historical_grants,
+        "non_grant_support": non_grant_support,
+        "site_funding_signals": site_funding_items,
+        "publication_acknowledged_funders": pub_funders_list,
+        "active_count": len(active_grants),
+        "historical_count": len(historical_grants),
+        "non_grant_count": len(non_grant_support),
+        "has_any_funding": bool(active_grants or historical_grants or non_grant_support or site_funding_items or pub_funders_list),
+        "evidence_refs": evidence_refs[:8],
     }
 
 
@@ -185,7 +536,12 @@ def build_lab_summary_assessment(
     site_evidence: list[dict],
     curated: dict,
     position_signals: dict,
+    pi_name: str = "",
+    funding_records: list[dict] | None = None,
+    current_year: int | None = None,
 ) -> dict:
+    if current_year is None:
+        current_year = datetime.now().year
     confirmed = {c.get("candidate_id") for c in curated_list(curated) if c.get("match_tier") == "confirmed" and c.get("candidate_id") is not None}
     likely = {c.get("candidate_id") for c in curated_list(curated) if c.get("match_tier") == "likely" and c.get("candidate_id") is not None}
     theme_pub_ids = set()
@@ -194,7 +550,11 @@ def build_lab_summary_assessment(
             if isinstance(pid, int):
                 theme_pub_ids.add(pid)
 
-    site_research = [ev for ev in site_evidence if ev.get("claim_type") == "research_direction"]
+    site_research = [
+        ev for ev in site_evidence
+        if ev.get("claim_type") == "research_direction"
+        and ev.get("extraction_status") in ("extracted", "partial")
+    ]
     _ev_id_counter = [0]
 
     def _ev_id(ev: dict) -> int:
@@ -273,75 +633,132 @@ def build_lab_summary_assessment(
         "limitations": [] if ha_status == "assessed" else ["No position signals."],
     })
 
+    trajectory = extract_publication_trajectory(curated, pi_name, current_year)
+    team = extract_team_summary(site_evidence)
     pub_count = len(confirmed) + len(likely)
-    if pub_count >= 3:
-        lm_text = f"PI has {pub_count} confirmed/likely recent publications; lab appears active."
-        lm_conf = "medium"
-        lm_status = "partial"
-    elif pub_count >= 1:
-        lm_text = f"PI has {pub_count} confirmed/likely publication(s); limited data for maturity assessment."
-        lm_conf = "low"
-        lm_status = "partial"
+    senior_cnt = trajectory["senior_author_count"]
+    preprint_cnt = trajectory["recent_preprints_count"]
+    team_total = team["total_current_observed"]
+    if pub_count >= 1:
+        parts = [f"PI has {pub_count} confirmed/likely recent publication(s) ({senior_cnt} senior-author"]
+        if preprint_cnt:
+            parts[0] += f", {preprint_cnt} recent preprint(s))"
+        else:
+            parts[0] += ")"
+        if team_total > 0:
+            parts.append(
+                f"observed team: {team_total} member(s) ({team['postdocs']} postdoc(s), {team['phd_students']} PhD student(s))"
+            )
+        if team["alumni_count"] > 0:
+            parts.append(f"{team['alumni_count']} alumni record(s)")
+        lm_text = "; ".join(parts) + "."
+        lm_refs = [f"pub:{pid}" for pid in list(confirmed | likely)[:3]]
+        for tref in team["evidence_refs"][:2]:
+            if tref not in lm_refs:
+                lm_refs.append(tref)
+        if pub_count >= 3 and team_total > 0:
+            lm_status = "assessed"
+            lm_conf = "high" if senior_cnt >= 2 else "medium"
+            lm_lims: list[str] = []
+        else:
+            lm_status = "partial"
+            lm_conf = "medium" if pub_count >= 3 else "low"
+            lm_lims = ["Lab size not directly observed on site."] if team_total == 0 else ["Limited recent publication volume for maturity assessment."]
     else:
         lm_text = "No confirmed publications found."
+        lm_refs = team["evidence_refs"][:3]
         lm_conf = "unknown"
         lm_status = "unavailable"
+        lm_lims = ["No publication data."]
 
     dimensions.append({
         "dimension": "lab_activity_and_trajectory",
-        "description": "PI career stage, lab size, publication trajectory.",
+        "description": "PI career stage, senior-author output, team size, alumni, and publication trajectory.",
         "assessment": lm_text,
         "confidence": lm_conf,
-        "evidence_refs": [f"pub:{pid}" for pid in list(confirmed | likely)[:3]],
+        "evidence_refs": lm_refs,
         "status": lm_status,
-        "limitations": ["Lab size not directly observed."] if lm_status != "unavailable" else ["No publication data."],
+        "limitations": lm_lims,
     })
 
-    site_methods = [ev for ev in site_evidence if ev.get("claim_type") == "research_direction"]
-    if site_methods:
-        mf_text = site_methods[0].get("snippet", "Methods described on lab site.")[:150]
-        mf_refs = [f"site:{_ev_id(site_methods[0])}"]
+    methods_info = extract_methods_and_models(site_evidence, curated)
+    if methods_info["model_systems"] or methods_info["core_techniques"]:
+        m_parts = []
+        if methods_info["model_systems"]:
+            m_parts.append("Models: " + ", ".join(methods_info["model_systems"][:4]))
+        if methods_info["core_techniques"]:
+            m_parts.append("Techniques: " + ", ".join(methods_info["core_techniques"][:5]))
+        mf_text = "; ".join(m_parts) + "."
+        mf_refs = methods_info["evidence_refs"][:4]
+        mf_conf = "high" if any(r.startswith("site:") for r in mf_refs) and any(r.startswith("pub:") for r in mf_refs) else "medium"
+        mf_status = "assessed"
+        mf_lims: list[str] = []
+    elif site_research:
+        mf_text = site_research[0].get("snippet", "Methods described on lab site.")[:150]
+        mf_refs = [f"site:{_ev_id(site_research[0])}"]
         mf_conf = "medium"
         mf_status = "assessed"
+        mf_lims = []
     else:
-        mf_text = "No methodological information found on lab site."
+        mf_text = "No methodological information found on lab site or publication abstracts."
         mf_refs = []
         mf_conf = "unknown"
         mf_status = "unavailable"
+        mf_lims = ["No method data."]
 
     dimensions.append({
         "dimension": "methods_and_approaches",
-        "description": "Techniques, methods, and experimental approaches documented for the lab.",
+        "description": "Techniques, model systems, and experimental approaches documented for the lab.",
         "assessment": mf_text,
         "confidence": mf_conf,
         "evidence_refs": mf_refs,
         "status": mf_status,
-        "limitations": [] if mf_status == "assessed" else ["No method data."],
+        "limitations": mf_lims,
     })
 
-    funding_evidence = [ev for ev in site_evidence if "grant" in ev.get("snippet", "").lower()
-                        or "funding" in ev.get("snippet", "").lower()
-                        or "nih" in ev.get("snippet", "").lower()
-                        or "nsf" in ev.get("snippet", "").lower()]
-    if funding_evidence:
-        fi_text = "Funding information found on lab site."
-        fi_refs = [f"site:{_ev_id(funding_evidence[0])}"]
-        fi_conf = "medium"
+    funding_summary = build_funding_summary(site_evidence, curated, funding_records or [], current_year)
+    if funding_summary["active_count"] > 0 or funding_summary["non_grant_count"] > 0:
+        f_parts = []
+        if funding_summary["active_count"]:
+            f_parts.append(f"{funding_summary['active_count']} active grant(s)")
+        if funding_summary["non_grant_count"]:
+            f_parts.append(f"{funding_summary['non_grant_count']} institutional/foundation/non-grant funding source(s)")
+        if funding_summary["historical_count"]:
+            f_parts.append(f"{funding_summary['historical_count']} historical grant(s)")
+        fi_text = "Observed funding: " + ", ".join(f_parts) + "."
+        fi_refs = funding_summary["evidence_refs"][:4]
+        fi_conf = "high" if funding_summary["active_count"] > 0 else "medium"
         fi_status = "assessed"
+        fi_lims = []
+    elif funding_summary["site_funding_signals"] or funding_summary["publication_acknowledged_funders"] or funding_summary["historical_count"] > 0:
+        f_parts = []
+        if funding_summary["historical_count"]:
+            f_parts.append(f"{funding_summary['historical_count']} historical grant(s)")
+        if funding_summary["site_funding_signals"]:
+            f_parts.append(f"{len(funding_summary['site_funding_signals'])} site funding mention(s)")
+        if funding_summary["publication_acknowledged_funders"]:
+            top_f = ", ".join(p["funder"] for p in funding_summary["publication_acknowledged_funders"][:3])
+            f_parts.append(f"publication acknowledgments ({top_f})")
+        fi_text = "Funding signals identified via " + "; ".join(f_parts) + "."
+        fi_refs = funding_summary["evidence_refs"][:4]
+        fi_conf = "medium" if funding_summary["site_funding_signals"] else "low"
+        fi_status = "assessed" if funding_summary["site_funding_signals"] else "partial"
+        fi_lims = [] if fi_status == "assessed" else ["Active grant end dates not directly verified via public grant APIs."]
     else:
-        fi_text = "No funding information found on the lab site."
+        fi_text = "No funding information found on the lab site, publications, or grant records."
         fi_refs = []
         fi_conf = "unknown"
         fi_status = "unavailable"
+        fi_lims = ["No site, publication acknowledgment, or grant record evidence for funding."]
 
     dimensions.append({
         "dimension": "funding_indicators",
-        "description": "Grant mentions, lab resources, institutional support.",
+        "description": "Active/historical grants, institutional/foundation support, and publication acknowledgments.",
         "assessment": fi_text,
         "confidence": fi_conf,
         "evidence_refs": fi_refs,
         "status": fi_status,
-        "limitations": [] if fi_status == "assessed" else ["No site evidence for funding."],
+        "limitations": fi_lims,
     })
 
     assessed = sum(1 for d in dimensions if d["status"] == "assessed")
@@ -390,7 +807,7 @@ _METHOD_SIGNALS = re.compile(
 )
 
 _QUESTION_SIGNALS = re.compile(
-    r"\bwhether\b|\bhow\b|\bwhy\b|\bwhat\b|\brole of\b|\bimpact of\b|\beffect of\b|"
+    r"\bwhether\b|\bhow\b|\bwhy\b|\bwhat\b|\bwhich\b|\bquestion\b|\brole of\b|\bimpact of\b|\beffect of\b|"
     r"\baim\b|\bobjective\b|\bhypothesis\b|\bgoal\b|\binvestigate\b|\bexplore\b|"
     r"\bwe sought\b|\bwe examined\b|\bwe assessed\b|\bwe evaluated\b",
     re.IGNORECASE,
@@ -581,17 +998,19 @@ def build_important_publications(
     themes: dict,
     max_items: int = 6,
     recent_years: int = 5,
-    current_year: int = 2026,
+    current_year: int | None = None,
 ) -> list[dict]:
-    curated_list = curated.get("candidates", curated.get("publications", []))
+    if current_year is None:
+        current_year = datetime.now().year
+    curated_items = curated.get("candidates", curated.get("publications", []))
     theme_by_pub: dict[int, str] = {}
     for t in themes.get("themes", themes.get("research_themes", [])):
         for pid in t.get("supporting_publications", []):
             if isinstance(pid, int) and pid not in theme_by_pub:
                 theme_by_pub[pid] = t.get("theme", t.get("name", ""))
 
-    scored: list[tuple[float, int, dict]] = []
-    for idx, c in enumerate(curated_list):
+    eligible: list[tuple[int, dict]] = []
+    for idx, c in enumerate(curated_items):
         cid = c.get("candidate_id", idx + 1)
         tier = c.get("match_tier", "")
         if tier not in ("confirmed", "likely"):
@@ -600,22 +1019,33 @@ def build_important_publications(
         abstract = c.get("abstract", "")
         if _is_erratum_or_correction(title, abstract):
             continue
-        theme_name = theme_by_pub.get(cid, "")
-        score = _score_candidate(c, theme_name, set(), current_year, recent_years)
-        if score >= 0:
-            scored.append((score, cid, c))
-
-    scored.sort(key=lambda x: x[0], reverse=True)
+        eligible.append((cid, c))
 
     results: list[dict] = []
     themes_covered: set[str] = set()
-    for score, cid, c in scored:
-        if len(results) >= max_items:
+    remaining = list(eligible)
+    while remaining and len(results) < max_items:
+        best_idx = -1
+        best_score = -1.0
+        best_key: tuple[float, int, int] = (-1.0, -1, 0)
+        for i, (cid, c) in enumerate(remaining):
+            theme_name = theme_by_pub.get(cid, "")
+            score = _score_candidate(c, theme_name, themes_covered, current_year, recent_years)
+            if score < 0:
+                continue
+            year_val = c.get("year") if isinstance(c.get("year"), int) else 0
+            key = (score, year_val, -cid)
+            if best_idx == -1 or key > best_key:
+                best_idx = i
+                best_score = score
+                best_key = key
+        if best_idx == -1 or best_score < 0:
             break
+        cid, c = remaining.pop(best_idx)
         theme_name = theme_by_pub.get(cid, "")
         overview = _build_publication_overview(c, theme_name)
         evidence_level = "abstract" if _has_valid_abstract(c) else "metadata_only"
-        results.append({
+        item = {
             "candidate_id": cid,
             "title": c.get("title", "Untitled"),
             "year": c.get("year"),
@@ -631,7 +1061,16 @@ def build_important_publications(
             },
             "publication_overview": overview,
             "evidence_refs": [f"pub:{cid}"],
-        })
+        }
+        if c.get("doi"):
+            item["doi"] = c["doi"]
+        if c.get("authors"):
+            item["authors"] = c["authors"]
+        if c.get("author_position"):
+            item["author_position"] = c["author_position"]
+        if "pi_is_senior_author" in c:
+            item["pi_is_senior_author"] = c["pi_is_senior_author"]
+        results.append(item)
         if theme_name:
             themes_covered.add(theme_name)
 
@@ -693,7 +1132,11 @@ def build_lab_profile(
     fit_assessment: dict,
     site_evidence: list[dict],
     pub_evidence: list[dict],
+    funding_records: list[dict] | None = None,
+    current_year: int | None = None,
 ) -> dict:
+    if current_year is None:
+        current_year = datetime.now().year
     confirmed = [c for c in curated_list(curated) if c.get("match_tier") == "confirmed"]
     likely = [c for c in curated_list(curated) if c.get("match_tier") == "likely"]
 
@@ -708,23 +1151,35 @@ def build_lab_profile(
             "evidence_refs": [f"pub:{pid}" for pid in supporting if isinstance(pid, int)] + [f"site:{sid}" for sid in site_ids if isinstance(sid, int)],
         })
 
-    important_publications = build_important_publications(curated, themes)
+    important_publications = build_important_publications(curated, themes, current_year=current_year)
+    pi_details = extract_pi_details(site_evidence)
+    research_summary = extract_research_summary(site_evidence)
+    team_summary = extract_team_summary(site_evidence)
+    methods_and_models = extract_methods_and_models(site_evidence, curated)
+    pub_trajectory = extract_publication_trajectory(curated, pi_name, current_year)
+    funding_summary = build_funding_summary(site_evidence, curated, funding_records or [], current_year)
 
     weak_count = sum(1 for ev in site_evidence if ev.get("evidence_quality") in ("link_text_only", "none"))
     weak_ratio = round(weak_count / len(site_evidence), 2) if site_evidence else 0.0
 
     limitations = []
     fi_dim = next((d for d in fit_assessment["dimensions"] if d["dimension"] == "funding_indicators"), None)
-    if fi_dim and fi_dim["status"] == "unavailable":
-        limitations.append("Funding indicators are unavailable.")
+    if fi_dim and fi_dim["status"] in ("unavailable", "partial"):
+        limitations.append("Active grant details or end dates could not be fully verified from available funding sources.")
     generic_sigs = [s for s in position_signals.get("signals", []) if s["signal_strength"] == "generic_recruitment"]
     if generic_sigs:
         limitations.append("One or more position signals are generic recruitment language, not confirmed openings.")
+    if not position_signals.get("signals"):
+        limitations.append("No explicit open position posting was found on reviewed lab website pages.")
     ambig = themes.get("ambiguous_excluded_count", 0)
     if ambig > 0:
         limitations.append(f"{ambig} publication(s) ambiguous and excluded from research themes.")
+    if team_summary["total_current_observed"] == 0:
+        limitations.append("Current lab size and member roles were not directly observed in extracted site evidence.")
+    if len(limitations) < 2:
+        limitations.append("Automated synthesis relies on public website text, open metadata, and open-access abstracts.")
 
-    return {
+    profile: dict = {
         "lab_id": lab_id,
         "lab_name": lab_name,
         "pi_name": pi_name,
@@ -735,14 +1190,26 @@ def build_lab_profile(
         "confirmed_publication_count": len(confirmed),
         "likely_publication_count": len(likely),
         "position_signal": position_signals.get("overall_position_signal", "none"),
+        "postdoc_position_signal": position_signals.get("postdoc_position_signal", "none"),
         "overall_assessment": fit_assessment.get("overall_assessment", "unknown"),
         "evidence_summary": {
             "site_evidence_count": len(site_evidence),
             "publication_evidence_count": len(pub_evidence),
             "weak_evidence_ratio": weak_ratio,
         },
+        "team_summary": team_summary,
+        "publication_trajectory": pub_trajectory,
+        "methods_and_models": methods_and_models,
+        "funding_summary": funding_summary,
         "limitations": limitations,
     }
+    if research_summary:
+        profile["research_summary"] = research_summary
+    if pi_details["pi_title"]:
+        profile["pi_title"] = pi_details["pi_title"]
+    if pi_details["pi_email"]:
+        profile["pi_email"] = pi_details["pi_email"]
+    return profile
 
 
 def build_report(
@@ -757,8 +1224,15 @@ def build_report(
 ) -> str:
     lines = []
     lines.append(f"# Lab Profile: {lab_name}\n")
-    lines.append(f"## PI: {pi_name}\n")
+    pi_line = f"## PI: {pi_name}"
+    if lab_profile.get("pi_title"):
+        pi_line += f" ({lab_profile['pi_title']})"
+    lines.append(pi_line + "\n")
     lines.append(f"## Institution: {institution}\n")
+    if lab_profile.get("pi_email"):
+        lines.append(f"Contact: {lab_profile['pi_email']}\n")
+    if lab_profile.get("research_summary"):
+        lines.append(f"{lab_profile['research_summary']}\n")
 
     lines.append("## Research Themes\n")
     for theme in lab_profile.get("research_themes", []):
@@ -781,16 +1255,16 @@ def build_report(
             if ov.get("one_line"):
                 lines.append(f"  - Overview: {ov['one_line']}")
             no_abstract = not any([ov.get("research_question"), ov.get("key_finding"), ov.get("methods")])
-            rq = ov.get("research_question", "").strip() or ("Not stated in available evidence." if not no_abstract else "Not stated in available evidence.")
+            rq = ov.get("research_question", "").strip() or "Not stated in available evidence."
             lines.append(f"  - Research question: {rq}")
-            kf = ov.get("key_finding", "").strip() or ("Not stated in available evidence." if not no_abstract else "Not stated in available evidence.")
+            kf = ov.get("key_finding", "").strip() or "Not stated in available evidence."
             lines.append(f"  - Key finding: {kf}")
-            mt = ov.get("methods", "").strip() or ("Not stated in available evidence." if not no_abstract else "Not stated in available evidence.")
+            mt = ov.get("methods", "").strip() or "Not stated in available evidence."
             lines.append(f"  - Methods: {mt}")
             sg = ov.get("significance", "").strip() or "Not stated in available evidence."
             lines.append(f"  - Significance: {sg}")
             if no_abstract:
-                lines.append(f"  - [Overview limited — no abstract available]")
+                lines.append("  - [Overview limited — no abstract available]")
             if pub.get("theme"):
                 lines.append(f"  - Research theme: {pub['theme']}")
             lines.append("")
@@ -808,7 +1282,7 @@ def build_report(
     if peer_reviewed:
         lines.append("### Peer-reviewed\n")
         for i, c in enumerate(peer_reviewed, 1):
-            venue = c.get("source_db", "")
+            venue = c.get("venue") or c.get("source_db", "")
             lines.append(f"{i}. {c.get('title', 'Untitled')} ({c.get('year', '?')}, {venue}) [{c.get('match_tier', '?')}]\n")
 
     if preprints:
@@ -840,17 +1314,54 @@ def build_report(
 
     lines.append(f"\n**Overall assessment: {lab_profile.get('overall_assessment', 'unknown')}** ({lab_profile.get('evidence_summary', {}).get('weak_evidence_ratio', 0)} weak evidence ratio)\n")
 
+    traj = lab_profile.get("publication_trajectory", {})
+    team = lab_profile.get("team_summary", {})
+    if traj.get("yearly_counts") or team.get("total_current_observed") or team.get("alumni_count"):
+        lines.append("\n### Trajectory & Team\n")
+        if traj.get("yearly_counts"):
+            yr_str = ", ".join(f"{y}: {cnt}" for y, cnt in traj["yearly_counts"].items())
+            lines.append(
+                f"- Senior-author publications: {traj.get('senior_author_count', 0)}/{traj.get('total_confirmed_likely', 0)} "
+                f"({int(traj.get('senior_author_ratio', 0) * 100)}%); yearly counts: {yr_str}\n"
+            )
+        if team.get("total_current_observed"):
+            lines.append(
+                f"- Observed current members: {team['total_current_observed']} "
+                f"(postdocs: {team['postdocs']}, PhD students: {team['phd_students']}, staff: {team['research_staff']})\n"
+            )
+        if team.get("alumni_count"):
+            lines.append(f"- Observed alumni records: {team['alumni_count']}\n")
+
     methods_dim = next((d for d in fit_assessment.get("dimensions", []) if d.get("dimension") == "methods_and_approaches"), None)
+    mm = lab_profile.get("methods_and_models", {})
     lines.append("\n## Methods and Approaches\n")
-    if methods_dim:
+    if mm.get("model_systems") or mm.get("core_techniques"):
+        if mm.get("model_systems"):
+            lines.append(f"- **Model systems**: {', '.join(mm['model_systems'])}\n")
+        if mm.get("core_techniques"):
+            lines.append(f"- **Core techniques**: {', '.join(mm['core_techniques'])}\n")
+    elif methods_dim:
         refs = ", ".join(methods_dim.get("evidence_refs", [])) or "—"
         lines.append(f"{methods_dim.get('assessment', 'No method information available.')} [{refs}]\n")
     else:
         lines.append("No method information available.\n")
 
     funding_dim = next((d for d in fit_assessment.get("dimensions", []) if d.get("dimension") == "funding_indicators"), None)
+    fs = lab_profile.get("funding_summary", {})
     lines.append("\n## Funding/Resource Indicators\n")
-    if funding_dim:
+    if fs.get("has_any_funding"):
+        for g in fs.get("active_grants", []):
+            lines.append(f"- **[Active]** {g.get('funder', '')} {g.get('award_id', '')}: {g.get('title', '')} ({g.get('start_date', '?')} – {g.get('end_date', '?')})\n")
+        for g in fs.get("non_grant_support", []):
+            lines.append(f"- **[{g.get('funding_type', 'support')}]** {g.get('funder', '')}: {g.get('title', '')}\n")
+        for g in fs.get("historical_grants", []):
+            lines.append(f"- **[Historical]** {g.get('funder', '')} {g.get('award_id', '')}: {g.get('title', '')} ({g.get('start_date', '?')} – {g.get('end_date', '?')})\n")
+        for sf in fs.get("site_funding_signals", []):
+            lines.append(f"- **[Site signal]** {sf.get('snippet', '')} [{sf.get('evidence_ref', '')}]\n")
+        for pf in fs.get("publication_acknowledged_funders", [])[:8]:
+            yrs = ", ".join(str(y) for y in pf.get("years", []))
+            lines.append(f"- **[Publication ack]** {pf.get('funder', '')}" + (f" ({yrs})" if yrs else "") + "\n")
+    elif funding_dim:
         refs = ", ".join(funding_dim.get("evidence_refs", [])) or "—"
         lines.append(f"{funding_dim.get('assessment', 'No funding/resource information available.')} [{refs}]\n")
     else:
@@ -1009,11 +1520,23 @@ def main() -> int:
     themes_path = find_fixture(fixtures, "research_theme_profile.json", "research_theme_profile.sample.json")
     themes = read_json(themes_path) if themes_path else {"themes": []}
 
+    funding_path = find_fixture(fixtures, "funding_records.jsonl", "funding_records.sample.jsonl")
+    if funding_path is None and (out / "funding_records.jsonl").exists():
+        funding_path = out / "funding_records.jsonl"
+    funding_records = read_jsonl(funding_path) if funding_path else []
+
+    current_year = datetime.now().year
     position_signals = build_position_signals(site_evidence, lab_id)
-    fit_assessment = build_lab_summary_assessment(lab_id, themes, site_evidence, curated, position_signals)
-    lab_profile = build_lab_profile(lab_id, lab_name, pi_name, institution, lab_url,
-                                     themes, curated, position_signals, fit_assessment,
-                                     site_evidence, pub_evidence)
+    fit_assessment = build_lab_summary_assessment(
+        lab_id, themes, site_evidence, curated, position_signals,
+        pi_name=pi_name, funding_records=funding_records, current_year=current_year,
+    )
+    lab_profile = build_lab_profile(
+        lab_id, lab_name, pi_name, institution, lab_url,
+        themes, curated, position_signals, fit_assessment,
+        site_evidence, pub_evidence,
+        funding_records=funding_records, current_year=current_year,
+    )
     report = build_report(lab_name, pi_name, institution, curated, themes,
                           position_signals, fit_assessment, lab_profile)
     audit = build_audit(lab_id, site_evidence, pub_evidence, curated, themes,

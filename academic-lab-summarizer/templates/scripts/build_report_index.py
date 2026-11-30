@@ -59,6 +59,9 @@ def scan_lab_summary_reports(reports_dir: Path) -> list[dict[str, Any]]:
             "warnings_count": data.get("warnings_count", 0),
             "pi_name": data.get("pi_name", ""),
             "overall_assessment": data.get("overall_assessment", ""),
+            "postdoc_position_signal": data.get("postdoc_position_signal", ""),
+            "active_funding_count": data.get("active_funding_count"),
+            "senior_author_count": data.get("senior_author_count"),
             "created_at": data.get("created_at", ""),
         })
     return results
@@ -99,6 +102,12 @@ def render_items(items: list[dict[str, Any]]) -> str:
         details = []
         if r.get("pi_name"):
             details.append(f"PI: {e(r['pi_name'])}")
+        if r.get("postdoc_position_signal"):
+            details.append(f"Postdoc: {e(r['postdoc_position_signal'])}")
+        if r.get("active_funding_count") not in ("", None):
+            details.append(f"Active grants: {e(r['active_funding_count'])}")
+        if r.get("senior_author_count") not in ("", None):
+            details.append(f"Senior-author pubs: {e(r['senior_author_count'])}")
         if r.get("warnings_count") not in ("", None):
             details.append(f"{e(r['warnings_count'])} warnings")
         details.append(e(r.get("id", "")))

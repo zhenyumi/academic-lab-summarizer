@@ -28,6 +28,10 @@ Required:
 - `publication_evidence.jsonl` from `lab-publication-profile`.
 - `research_theme_profile.json` from `lab-publication-profile`.
 
+### Optional Upstream Artifacts
+
+- `funding_records.jsonl` from global grant and non-grant funding retrieval (`lab-publication-profile/references/sources/funding/`). Auto-consumed by `run_lab_profile_synthesis.py` when present.
+
 ## Evidence Reference Format
 
 This skill references both site evidence and publication evidence. To avoid ID collisions, `evidence_refs` use namespaced strings:
@@ -283,6 +287,10 @@ Future adapters must follow these rules when classifying position signals:
   - Must not duplicate the full `Recent Publications` list.
   - Only important publications may be enriched from open full text. Non-important publications remain metadata-only in the report.
   - Full-text enrichment must use open-access sources only; if full text is unavailable, fall back to complete abstracts, then explicit metadata-only limitations.
+
+### Optional Additive Fields on `lab_profile.json`
+
+When corresponding evidence is present, `lab_profile.json` may include: `research_summary`, `pi_title`, `pi_email`, `postdoc_position_signal`, `team_summary` (`total_current_observed`, `postdocs`, `phd_students`, `research_staff`, `alumni_count`, `alumni_highlights`), `publication_trajectory` (`yearly_counts`, `senior_author_count`, `senior_author_ratio`, `recent_preprints_count`, `recent_preprints`), `methods_and_models` (`model_systems`, `core_techniques`), and `funding_summary` (`active_grants`, `historical_grants`, `non_grant_support`, `site_funding_signals`, `publication_acknowledged_funders`).
 
 ## Output: `report.md`
 

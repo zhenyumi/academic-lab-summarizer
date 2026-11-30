@@ -28,6 +28,7 @@
 ### Optional Fields
 
 - `input_mode`: `from_lab_url`.
+- `extra_urls`: Array of additional http(s) URLs to inspect alongside `lab_url` (e.g., university HR job postings, faculty profile pages, Nature Careers listings).
 
 ## Output: `lab_site_plan.json`
 
@@ -116,11 +117,11 @@ One JSON object per line:
 - `lab_id`: Lab identifier.
 - `source_url`: Page URL where the evidence was found.
 - `snippet`: Exact or closely paraphrased text from the page.
-- `claim_type`: One of `research_direction`, `pi_info`, `lab_member`, `publication_ref`, `position_signal`, `lab_url`, `facility`, `other`.
+- `claim_type`: One of `research_direction`, `pi_info`, `lab_member`, `alumni`, `publication_ref`, `position_signal`, `funding_signal`, `lab_url`, `facility`, `other`.
 - `evidence_quality`: One of `research_description`, `profile_snippet`, `link_text_only`, `none`.
 - `extraction_status`: One of `extracted`, `partial`, `unavailable`, `skipped`.
 
-At least one extracted `research_direction` evidence item is required for downstream profile synthesis. If no research-direction evidence can be extracted, the artifact is invalid rather than silently passing with only metadata or PI-info rows.
+At least one `research_direction` evidence item (`extracted`, `partial`, or explicit `unavailable` gap record) is required for downstream profile synthesis. When a minimal or JS-rendered site provides no substantive research description, record an explicit `research_direction` row with `extraction_status: "unavailable"` and `evidence_quality: "none"` so the pipeline proceeds in publication-first degraded mode rather than silently passing without recording the gap.
 
 ### Optional Fields
 

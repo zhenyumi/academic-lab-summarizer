@@ -471,8 +471,26 @@ section h2 {
 }
 .theme:last-child { border-bottom: none; }
 .theme-title { font-weight: 600; font-size: var(--text-base); }
-.theme-description { font-size: var(--text-sm); color: var(--text); margin-top: var(--space-1); line-height: 1.5; }
+.theme-description { font-size: var(--text-sm); color: var(--ink); margin-top: var(--space-1); line-height: 1.5; }
 .theme-detail { font-size: var(--text-sm); color: var(--muted); margin-top: var(--space-1); }
+
+.pill-list { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-2) 0 var(--space-3); }
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+.pill.neutral { background: var(--tint-bg); color: var(--ink); }
+.pill.ok { background: var(--ok-bg); color: var(--ok-text); }
+.pill.warn { background: var(--warn-bg); color: var(--warn-text); }
+.research-summary { margin-top: var(--space-3); font-size: var(--text-base); color: var(--ink); max-width: 72ch; line-height: 1.55; }
+.funding-group-title { font-size: var(--text-sm); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: var(--space-4) 0 var(--space-2); }
+.funding-group-title:first-child { margin-top: 0; }
 
 .confidence {
   font-size: var(--text-xs);
@@ -933,7 +951,7 @@ def render_html(
             items_html += f'<div class="all-pubs-item"><span class="all-pubs-year">{year}</span>{title}{authors_line}{venue_part}{doi_link}</div>'
         all_pubs_html = f"""
     <details id="all-publications">
-      <summary>Show all {e(confirmed_count)} confirmed publications</summary>
+      <summary>Show all {e(confirmed_count)} confirmed/likely publications</summary>
       <div class="details-content">{items_html}
       </div>
     </details>"""
@@ -1075,6 +1093,105 @@ def render_html(
     if not limitations_items:
         limitations_items = '<li class="muted">No limitations recorded.</li>'
 
+    pi_title = profile.get("pi_title", "")
+    pi_email = profile.get("pi_email", "")
+    research_summary = profile.get("research_summary", "")
+    pi_meta_parts = [f"PI: {e(pi_name)}" + (f" ({e(pi_title)})" if pi_title else ""), f"Institution: {e(institution)}"]
+    if pi_email:
+        pi_meta_parts.append(f'<a href="mailto:{e(pi_email)}">{e(pi_email)}</a>')
+
+    methods_models = profile.get("methods_and_models") or {}
+    model_systems = methods_models.get("model_systems") or []
+    core_techniques = methods_models.get("core_techniques") or []
+    methods_section_html = ""
+    if model_systems or core_techniques:
+        m_inner = ""
+        if model_systems:
+            pills = "".join(f'<span class="pill ok">{e(ms)}</span>' for ms in model_systems)
+            m_inner += f'<div class="card"><h3>Model Systems</h3><div class="pill-list">{pills}</div></div>'
+        if core_techniques:
+            pills = "".join(f'<span class="pill">{e(tech)}</span>' for tech in core_techniques)
+            m_inner += f'<div class="card"><h3>Core Techniques &amp; Approaches</h3><div class="pill-list">{pills}</div></div>'
+        methods_section_html = f'<section id="methods" aria-label="Methods and Model Systems"><h2>Methods &amp; Model Systems</h2>{m_inner}</section>'
+
+    funding_summary = profile.get("funding_summary") or {}
+    funding_section_html = ""
+    if funding_summary.get("has_any_funding"):
+        f_blocks = ""
+        active_grants = funding_summary.get("active_grants") or []
+        non_grant = funding_summary.get("non_grant_support") or []
+        hist_grants = funding_summary.get("historical_grants") or []
+        site_fund = funding_summary.get("site_funding_signals") or []
+        pub_fund = funding_summary.get("publication_acknowledged_funders") or []
+        if active_grants:
+            f_blocks += '<div class="funding-group-title">Active Grants</div>'
+            for g in active_grants:
+                url = g.get("source_url", "")
+                link = f' <a href="{e(url)}" target="_blank" rel="noopener">record</a>' if url else ""
+                dates = f"{e(g.get('start_date', '?'))} – {e(g.get('end_date', '?'))}"
+                amt = f" | {e(g.get('amount'))} {e(g.get('currency', ''))}" if g.get("amount") else ""
+                f_blocks += f'<div class="card"><div><span class="status pass">active</span> <strong>{e(g.get("funder", ""))}</strong> {e(g.get("award_id", ""))}</div><div>{e(g.get("title", ""))}</div><div class="muted">{dates}{amt}{link}</div></div>'
+        if non_grant:
+            f_blocks += '<div class="funding-group-title">Institutional / Foundation / Non-Grant Support</div>'
+            for g in non_grant:
+                url = g.get("source_url", "")
+                link = f' <a href="{e(url)}" target="_blank" rel="noopener">source</a>' if url else ""
+                f_blocks += f'<div class="card"><div><span class="status partial">{e(g.get("funding_type", "support"))}</span> <strong>{e(g.get("funder", ""))}</strong></div><div>{e(g.get("title", ""))}</div><div class="muted">{link}</div></div>'
+        if hist_grants:
+            f_blocks += '<div class="funding-group-title">Historical Grants</div>'
+            for g in hist_grants:
+                dates = f"{e(g.get('start_date', '?'))} – {e(g.get('end_date', '?'))}"
+                f_blocks += f'<div class="card"><div><span class="status unknown">historical</span> <strong>{e(g.get("funder", ""))}</strong> {e(g.get("award_id", ""))}</div><div>{e(g.get("title", ""))}</div><div class="muted">{dates}</div></div>'
+        if site_fund:
+            f_blocks += '<div class="funding-group-title">Lab Website Funding Mentions</div>'
+            for sf in site_fund:
+                ref_html = render_ref(sf["evidence_ref"]) if sf.get("evidence_ref") else ""
+                f_blocks += f'<div class="card"><div>{e(sf.get("snippet", ""))}</div><div class="position-refs">{ref_html}</div></div>'
+        if pub_fund:
+            f_blocks += '<div class="funding-group-title">Publication Funding Acknowledgments</div><div class="card"><div class="pill-list">'
+            for pf in pub_fund[:12]:
+                yrs = f" ({min(pf['years'])}–{max(pf['years'])})" if pf.get("years") else ""
+                f_blocks += f'<span class="pill neutral">{e(pf.get("funder", ""))}{e(yrs)}</span>'
+            f_blocks += '</div></div>'
+        funding_section_html = f'<section id="funding" aria-label="Funding and Resources"><h2>Funding &amp; Resources</h2>{f_blocks}</section>'
+
+    traj = profile.get("publication_trajectory") or {}
+    team = profile.get("team_summary") or {}
+    trajectory_section_html = ""
+    if traj.get("yearly_counts") or team.get("total_current_observed") or team.get("alumni_count"):
+        t_inner = ""
+        if traj.get("yearly_counts"):
+            yr_pills = "".join(f'<span class="pill neutral">{e(yr)}: {e(cnt)}</span>' for yr, cnt in traj["yearly_counts"].items())
+            sr_pct = int(round((traj.get("senior_author_ratio") or 0) * 100))
+            t_inner += (
+                f'<div class="card"><h3>Publication Trajectory &amp; Senior-Author Role</h3>'
+                f'<p>Senior-author (last/corresponding) papers: <strong>{e(traj.get("senior_author_count", 0))}/{e(traj.get("total_confirmed_likely", 0))} ({e(sr_pct)}%)</strong>'
+                f' | Recent preprints: <strong>{e(traj.get("recent_preprints_count", 0))}</strong></p>'
+                f'<div class="pill-list">{yr_pills}</div></div>'
+            )
+        if team.get("total_current_observed") or team.get("alumni_count"):
+            team_pills = []
+            if team.get("postdocs"):
+                team_pills.append(f'<span class="pill ok">Postdocs: {e(team["postdocs"])}</span>')
+            if team.get("phd_students"):
+                team_pills.append(f'<span class="pill">PhD Students: {e(team["phd_students"])}</span>')
+            if team.get("research_staff"):
+                team_pills.append(f'<span class="pill neutral">Research Staff: {e(team["research_staff"])}</span>')
+            if team.get("undergrads_masters"):
+                team_pills.append(f'<span class="pill neutral">MS/UG: {e(team["undergrads_masters"])}</span>')
+            if team.get("alumni_count"):
+                team_pills.append(f'<span class="pill warn">Alumni records: {e(team["alumni_count"])}</span>')
+            alumni_list = "".join(f"<li>{e(a)}</li>" for a in (team.get("alumni_highlights") or []))
+            alumni_ul = f"<ul>{alumni_list}</ul>" if alumni_list else ""
+            t_inner += f'<div class="card"><h3>Observed Team &amp; Alumni</h3><div class="pill-list">{"".join(team_pills)}</div>{alumni_ul}</div>'
+        trajectory_section_html = f'<section id="trajectory" aria-label="Lab Activity and Team"><h2>Lab Activity, Team &amp; Alumni</h2>{t_inner}</section>'
+
+    postdoc_signal = profile.get("postdoc_position_signal", "")
+    postdoc_stat_html = (
+        f'<div class="stat"><span class="stat-value">{e(postdoc_signal)}</span><span class="stat-label">Postdoc signal</span></div>'
+        if postdoc_signal else ""
+    )
+
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -1089,10 +1206,13 @@ def render_html(
       <a href="#themes">Themes</a>
       <a href="#publications">Publications</a>
       <a href="#positions">Positions</a>
+      {'<a href="#methods">Methods</a>' if methods_section_html else ''}
+      {'<a href="#funding">Funding</a>' if funding_section_html else ''}
+      {'<a href="#trajectory">Team</a>' if trajectory_section_html else ''}
       <a href="#assessment">Assessment</a>
       <a href="#report">Report</a>
       <a href="#audits">Audits</a>
-      <a href="#evidence-sources">Sources</a>
+      {'<a href="#evidence-sources">Sources</a>' if evidence_sources_html else ''}
     </div>
     <div class="font-toggle" role="radiogroup" aria-label="Text size">
       <button data-size="sm" role="radio" aria-checked="false" aria-label="Small text">A<sup>-</sup></button>
@@ -1103,8 +1223,9 @@ def render_html(
 
   <header>
     <h1>{e(lab_name)}</h1>
-    <p>PI: {e(pi_name)} | Institution: {e(institution)}</p>
+    <p>{" | ".join(pi_meta_parts)}</p>
     {f'<p><a class="lab-url" href="{e(lab_url)}">{e(lab_url)}</a></p>' if lab_url else ""}
+    {f'<p class="research-summary">{e(research_summary)}</p>' if research_summary else ""}
     <div class="badge-row">
       <span class="fit-badge {e(overall_assessment)}">{e(overall_assessment.replace("_", " ").title())}</span>
       <span class="status {e(overall_status)} overall-status">{e(overall_status)}</span>
@@ -1118,6 +1239,7 @@ def render_html(
       <div class="stat"><span class="stat-value">{e(evidence_summary.get("site_evidence_count", 0))}</span><span class="stat-label">Site evidence</span></div>
       <div class="stat"><span class="stat-value">{e(evidence_summary.get("publication_evidence_count", 0))}</span><span class="stat-label">Pub evidence</span></div>
       <div class="stat"><span class="stat-value">{e(position_signal)}</span><span class="stat-label">Position signal</span></div>
+      {postdoc_stat_html}
     </section>
 
     <section id="themes" aria-label="Research Themes"><h2>Research Themes</h2>{themes_html if themes_html else '<p class="muted">No research themes available.</p>'}</section>
@@ -1127,6 +1249,9 @@ def render_html(
       {all_pubs_html}
     </section>
     <section id="positions" aria-label="Position Signals"><h2>Position Signals</h2>{positions_html}</section>
+    {methods_section_html}
+    {funding_section_html}
+    {trajectory_section_html}
 
     <section id="assessment" aria-label="Fit Assessment">
       <h2>Lab Summary Assessment</h2>
@@ -1419,6 +1544,9 @@ def build(lab_summaries_dir: Path) -> Path:
         "lab_id": profile.get("lab_id") or manifest.get("lab_id", ""),
         "pi_name": profile.get("pi_name") or manifest.get("pi_name", ""),
         "overall_assessment": profile.get("overall_assessment", "unknown"),
+        "postdoc_position_signal": profile.get("postdoc_position_signal", ""),
+        "active_funding_count": (profile.get("funding_summary") or {}).get("active_count", 0),
+        "senior_author_count": (profile.get("publication_trajectory") or {}).get("senior_author_count", 0),
         "report_path": relpath(report_dir / "report.html", workspace),
         "markdown_path": relpath(report_dir / "report.md", workspace),
     }

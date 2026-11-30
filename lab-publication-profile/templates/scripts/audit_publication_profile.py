@@ -173,6 +173,17 @@ def audit(artifact_dir: Path) -> dict[str, Any]:
             "Do not fabricate summaries from titles alone.",
         })
 
+    curated_pubs = curated.get("publications", curated.get("candidates", []))
+    cl_pubs = [p for p in curated_pubs if p.get("match_tier") in ("confirmed", "likely")]
+    senior_author_count = sum(1 for p in cl_pubs if p.get("pi_is_senior_author"))
+    senior_author_ratio = round(senior_author_count / len(cl_pubs), 2) if cl_pubs else 0.0
+    yearly_counts: dict[str, int] = {}
+    for p in cl_pubs:
+        yr = p.get("year")
+        if isinstance(yr, int):
+            yearly_counts[str(yr)] = yearly_counts.get(str(yr), 0) + 1
+    yearly_counts = dict(sorted(yearly_counts.items()))
+
     status = "fail" if blocking else ("partial" if warnings else "pass")
 
     return {
@@ -194,6 +205,9 @@ def audit(artifact_dir: Path) -> dict[str, Any]:
             "confirmed_likely_ratio": confirmed_likely_ratio,
             "abstract_coverage_ratio": abstract_cov_all["coverage_ratio"],
             "confirmed_likely_abstract_coverage_ratio": abstract_cov_cl["coverage_ratio"],
+            "senior_author_count": senior_author_count,
+            "senior_author_ratio": senior_author_ratio,
+            "yearly_counts": yearly_counts,
             "sufficient": sufficient,
         },
         "source_status": source_status,

@@ -16,6 +16,7 @@ Every user-facing claim must trace to `evidence_refs`. Do not claim current open
 - `publication_evidence.jsonl` (required): Publication-to-lab evidence.
 - `research_theme_profile.json` (required): Research themes from confirmed and likely publications.
 - Optional `lab_summary_input.json` with lab identity fields.
+- Optional `funding_records.jsonl` with active/historical/non-grant funding records retrieved via `lab-publication-profile/references/sources/funding/`.
 
 ## Outputs
 
@@ -54,11 +55,12 @@ Examples: `["site:4"]`, `["pub:1", "pub:5"]`, `["site:2", "pub:3"]`
 The `lab_profile.json` output must be as complete as available evidence allows:
 
 - **Required fields** (when evidence exists): `research_summary` (1-2 sentences describing the lab's overall research direction), `pi_title`, `pi_email` (from site evidence), `pi_affiliations`.
-- **Recommended fields** (when evidence exists): `department`, `lab_size` (postdocs, PhD students count), `position_signal` (explicit opening status).
+- **Recommended fields** (when evidence exists): `department`, `team_summary` (postdocs, PhD students, staff, alumni), `postdoc_position_signal`, `publication_trajectory` (senior-author count/ratio, yearly counts, recent preprints), `methods_and_models` (model systems & core techniques), `funding_summary` (active grants, historical grants, institutional/foundation/non-grant support, publication acknowledgments).
 - Use `lab_site_evidence.jsonl` entries with `claim_type: "pi_info"` to populate PI details.
 - Use `lab_site_evidence.jsonl` entries with `claim_type: "research_direction"` to write `research_summary`.
+- Use `lab_site_evidence.jsonl` entries with `claim_type: "lab_member"` and `"alumni"` to populate `team_summary`.
 - **Limitations** must be specific and actionable (at least 2 items), not generic one-liners. Examples: "No explicit position posting found on lab website or institutional job board.", "Publication profile limited to OpenAlex; Semantic Scholar cross-check recommended for citation metrics."
-- The deterministic runner generates a minimal baseline. **The AI agent must enrich the lab profile** using all available site and publication evidence.
+- The deterministic runner generates a rich baseline across all of these fields when upstream evidence is present. **The AI agent should refine and verify the lab profile** using all available site, publication, and funding evidence.
 
 ## Important Publications Selection Rules
 

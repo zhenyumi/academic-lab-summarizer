@@ -55,16 +55,17 @@ If `lab_site_evidence.jsonl` does not contain `claim_type: "publication_ref"`, s
 
 | Source | Role | Activation |
 |---|---|---|
-| OpenAlex | Default structured starting point for author/institution/works lookup | Always |
+| OpenAlex | Default structured starting point for author/institution/works + grant acknowledgments lookup | Always |
 | Semantic Scholar | Enrichment, ranking, abstracts, cross-check | Always |
 | PubMed | Required for biomedical/life-science/neuroscience/clinical | When `biomedical_relevant: true` |
+| bioRxiv | Proactive preprint discovery (12–24 months ahead of journal publication) | When `biomedical_relevant: true` |
 
 ### Tier 2 — Enrichment / Fallback (only when Tier 0 + Tier 1 insufficient)
 
 | Source | Role | Activation |
 |---|---|---|
-| Crossref | DOI/date/venue metadata verification | Tier 1 metadata incomplete or no confirmed publications |
-| bioRxiv / medRxiv | Preprint discovery | Life-science/clinical labs with recent preprints |
+| Crossref | DOI/date/venue metadata & funder verification | Tier 1 metadata incomplete or no confirmed publications |
+| bioRxiv / medRxiv | Preprint discovery (fallback when `biomedical_relevant: false` or clinical preprints) | Life-science/clinical labs |
 | arXiv | Preprint discovery | CS/physics/math labs |
 
 ### Search Flow
@@ -286,3 +287,4 @@ The `match_rationale` field in `publications.curated.json` must be **human-reada
 
 - `references/publication-profile-contract.md`: Input/output field contracts, provenance rules, tiered source policy, live retrieval conventions, and validation rules.
 - `references/sources/`: Per-source API references for live retrieval — endpoints, parameters, rate limits, response shapes, lab retrieval recipes, and candidate field mappings. Read before calling a source: `openalex.md`, `semantic-scholar.md`, `pubmed.md`, `crossref.md`, `arxiv.md`, `biorxiv.md`, `medrxiv.md`, `unpaywall.md`. Adapted from the `paper-lookup` skill ([K-Dense-AI/scientific-agent-skills](https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/paper-lookup), MIT License, © K-Dense Inc.).
+- `references/sources/funding/`: Global funding & resource retrieval references (active + historical grants + non-grant institutional/foundation/industry support) writing optional `funding_records.jsonl`: `README.md`, `nih-reporter.md`, `nsf-awards.md`, `cordis-erc.md`, `ukri-gtr.md`, `global-funders-and-non-grant.md`.

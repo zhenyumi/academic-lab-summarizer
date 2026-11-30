@@ -143,6 +143,8 @@ One JSON object per line:
 - `abstract`: Abstract or summary text from the source database when available.
 - `match_tier`: Derived match tier (`confirmed`, `likely`, `ambiguous`, `rejected`) set during curation.
 - `online_date`, `preprint_date`, `metadata_date`: Supplementary dates when available.
+- `funding_acknowledgments`: Array of funder objects/strings (e.g., `{"funder": "NINDS", "award_id": "R01NS..."}`) extracted from OpenAlex `grants[]`, PubMed `<GrantList>`, or Crossref `funder[]`.
+- `published_doi`: Journal DOI when a preprint candidate already has a published version, used during cross-source deduplication.
 
 ## Output: `publications.curated.json`
 
@@ -342,15 +344,16 @@ If `lab_site_evidence.jsonl` does not contain `claim_type: "publication_ref"`, s
 
 | Source | Role | Activation |
 |---|---|---|
-| OpenAlex | Default structured starting point for author/institution/works lookup | Always |
+| OpenAlex | Default structured starting point for author/institution/works + grants lookup | Always |
 | Semantic Scholar | Supplementary enrichment, ranking, abstracts, citations, cross-check | Always |
 | PubMed | Required for biomedical/life-science/neuroscience/clinical labs | When `biomedical_relevant: true` |
+| bioRxiv | Proactive preprint discovery (active ongoing work ahead of journal publication) | When `biomedical_relevant: true` |
 
 ### Tier 2 — Enrichment / Fallback (only when Tier 0 + Tier 1 insufficient)
 
 | Source | Role | Activation |
 |---|---|---|
-| Crossref | DOI, publication date, venue, publisher metadata verification | When Tier 1 metadata incomplete or no confirmed publications |
+| Crossref | DOI, publication date, venue, publisher metadata & funder verification | When Tier 1 metadata incomplete or no confirmed publications |
 | bioRxiv / medRxiv | Preprint discovery | When lab is life-science/clinical or recent preprints expected |
 | arXiv | Preprint discovery | When lab is CS/physics/math or recent preprints expected |
 
@@ -481,6 +484,10 @@ PubMed is required (not optional) when the lab is biomedical, clinical, life-sci
 - Retrieval must attempt PubMed search even if Tier 1 already produced sufficient results from other sources.
 - PubMed `no_results` must be recorded in `source_status` and surfaced in `publication_audit.json` warnings.
 - Do not skip PubMed because other sources returned enough candidates.
+
+### Global Funding Retrieval (`funding_records.jsonl`)
+
+See `references/sources/funding/README.md` for optional global funding retrieval (active grants, historical grants, non-grant intramural/foundation/industry funding) via NIH RePORTER, NSF, OpenAIRE/CORDIS (ERC/Horizon), UKRI GtR, and regional/universal funder guides. When written to `lab_summaries/<lab_id>/funding_records.jsonl`, `run_lab_profile_synthesis.py` automatically merges it into the funding indicators dimension and report.
 
 ### Google Scholar Excluded from Automation
 

@@ -2,7 +2,7 @@
 
 > Adapted from the `paper-lookup` skill ([K-Dense-AI/scientific-agent-skills](https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/paper-lookup), MIT License, © K-Dense Inc.), specialized for lab publication profiling: confirm and enrich biology preprints from a lab, and link them to published versions.
 
-**Tiered policy role:** Tier 2, `supplementary` preprint discovery. Activated for life-science labs with recent preprints when Tier 0 + Tier 1 is insufficient. All bioRxiv candidates must be labeled `publication_type: "preprint"`.
+**Tiered policy role:** Tier 1 (`supplementary`) when `biomedical_relevant: true` (biomedical and neuroscience labs), otherwise Tier 2 (`supplementary`). Proactive preprint checking surfaces active lab work 12–24 months ahead of peer-reviewed publication. All bioRxiv candidates must be labeled `publication_type: "preprint"`.
 
 **Critical constraint:** the bioRxiv API has **no keyword search** — only date-range browsing and DOI lookup. To find a lab's bioRxiv preprints *by author/topic*, search Semantic Scholar or OpenAlex (both index bioRxiv), then use this API for preprint-specific metadata (version, category, published-version link).
 

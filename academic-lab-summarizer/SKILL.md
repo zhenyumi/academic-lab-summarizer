@@ -20,7 +20,8 @@ Start from one known lab. Required fields:
 
 Optional:
 
-- `biomedical_relevant`: Set true when PubMed should be a required Tier 1 publication source.
+- `biomedical_relevant`: Set true when PubMed and proactive bioRxiv preprint discovery should be Tier 1 publication sources (recommended for biomedical, clinical, life-science, and neuroscience labs).
+- `extra_urls`: Additional URLs to inspect alongside `lab_url` (e.g., university HR job postings, Nature Careers, faculty directory profiles).
 
 ## Outputs
 
@@ -48,7 +49,7 @@ Worker artifacts are written under `lab_summaries/<lab_id>/` within the run dire
 2. **Run `lab-site-evidence-extraction`**: Extract structured evidence from the lab website. Read its `SKILL.md` for detailed rules. All artifacts must be produced by running the extraction script.
 3. **Validate site evidence**: Run `python lab-site-evidence-extraction/scripts/validate_lab_site_artifacts.py <artifact_dir>`. Do not proceed if validation fails.
 4. **Audit site evidence**: Verify `lab_site_audit.json` passes basic quality checks before proceeding.
-5. **Run `lab-publication-profile`**: Search, curate, and profile publications. Preserve the required source priority policy. Read its `SKILL.md` for detailed rules. All artifacts must be produced by running the publication profile script.
+5. **Run `lab-publication-profile`**: Search, curate, and profile publications (plus optional global active/historical/non-grant funding into `funding_records.jsonl` per `references/sources/funding/`). Preserve the required source priority policy. Read its `SKILL.md` for detailed rules. All artifacts must be produced by running the publication profile script.
 6. **Validate publication profile**: Run `python lab-publication-profile/scripts/validate_publication_profile_artifacts.py <artifact_dir>`. Do not proceed if validation fails.
 7. **Audit publication profile**: Verify `publication_audit.json` passes basic quality checks before proceeding.
 8. **Run `lab-profile-synthesis`**: Assess lab profile and generate position signals. Read its `SKILL.md` for detailed rules. All artifacts must be produced by running `run_lab_profile_synthesis.py`. Require `position_signals.json`, `lab_summary_assessment.json`, `lab_profile.json`, `report.md`, and `lab_summary_audit.json`.

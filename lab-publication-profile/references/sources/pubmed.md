@@ -52,7 +52,7 @@ curl -s --get "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi" \
   --data-urlencode "rettype=abstract" --data-urlencode "retmode=text"
 ```
 
-Batch multiple PMIDs in one `id` list. `retmode=xml` returns full PubMed XML (citation + abstract + MeSH) — use `curl` and parse raw bytes; do not use a summarizing fetch tool for XML.
+Batch multiple PMIDs in one `id` list. `retmode=xml` returns full PubMed XML (citation + abstract + `<GrantList>` funding acknowledgments + MeSH) — use `curl` and parse raw bytes; do not use a summarizing fetch tool for XML. Extract `<GrantList><Grant>` elements (`<Agency>`, `<GrantID>`, `<Country>`) into `funding_acknowledgments` whenever present.
 
 ## Search Syntax Tips
 
@@ -85,6 +85,7 @@ Batch multiple PMIDs in one `id` list. `retmode=xml` returns full PubMed XML (ci
 | `publication_type` | `"peer_reviewed"` (PubMed indexes journal literature) |
 | `abstract` | eFetch abstract, labeled sections flattened to plain text; `""` if absent |
 | `match_evidence.affiliation_match` | Strength of the `[ad]` affiliation hit: `"likely"` normally, `"confirmed"` only when the affiliation string clearly names the lab institution for the PI's authorship |
+| `funding_acknowledgments` | `<GrantList><Grant>` mapped as `{"funder": Agency, "award_id": GrantID, "country": Country}` from `retmode=xml` |
 
 ## Errors and Hazards
 

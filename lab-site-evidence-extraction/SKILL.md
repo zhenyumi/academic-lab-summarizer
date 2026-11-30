@@ -15,7 +15,7 @@ Extract only what the lab website actually contains. Every evidence item must in
 - `lab_name` (required): Lab name from curated discovery.
 - `pi_name` (required): PI name from curated discovery.
 - `institution` (required): Institution name.
-- Optional: `labs.curated.json`, `evidence.jsonl`, `pages.jsonl` from a previous institution crawl run, or manually supplied lab identity evidence.
+- Optional: `extra_urls` (e.g., university HR job postings, Nature Careers, external faculty profile pages), or `labs.curated.json`, `evidence.jsonl`, `pages.jsonl` from a previous institution crawl run, or manually supplied lab identity evidence.
 
 ## Outputs
 
@@ -49,9 +49,11 @@ Allowed `claim_type` values:
 
 - `research_direction`: Research area or project description.
 - `pi_info`: PI name, title, contact, or bio.
-- `lab_member`: Lab member name, role, or profile.
+- `lab_member`: Current lab member name, role (postdoc, PhD student, RA, technician, etc.), or profile.
+- `alumni`: Former postdocs, students, or staff and their career destinations.
 - `publication_ref`: Publication mentioned on the lab site.
 - `position_signal`: Job opening, recruitment, or join-us language.
+- `funding_signal`: Grants, foundations, institutional endowments, intramural support, industry/pharma partnerships, or fellowship hosting language.
 - `lab_url`: External link to related resource.
 - `facility`: Equipment, facility, or resource description.
 - `other`: Any other evidence type.
@@ -83,7 +85,11 @@ Allowed `extraction_status` values:
 
 ### Page Prioritization and Cleanup
 
-When crawling a real lab site, prioritize pages in this order: about/research > people/publications > join-us/openings > other. Strip navigation, footer, cookie banners, and sidebar content before extracting evidence. See "Crawler Roadmap" in the contract for full guidance on robots.txt, sitemaps, PDF handling, and failure retry.
+When crawling a real lab site, prioritize pages in this order: about/research > people/alumni/publications > join-us/openings/funding > other. Strip navigation, footer, cookie banners, and sidebar content before extracting evidence. See "Crawler Roadmap" in the contract for full guidance on robots.txt, sitemaps, PDF handling, and failure retry.
+
+### Publication-First Degraded Mode
+
+If the lab site is minimal (e.g., only a brief faculty directory page) or JS-rendered and yields no substantive `research_direction` prose, emit an explicit `research_direction` item with `extraction_status: "unavailable"` and `evidence_quality: "none"` alongside whatever `pi_info` or links were found. The validator accepts explicit `unavailable` gap records and `audit_lab_site_evidence.py` reports `partial` instead of blocking downstream publication and funding profiling.
 
 ## Validation
 

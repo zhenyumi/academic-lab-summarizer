@@ -46,12 +46,32 @@ def write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
 
 def build_lab_site_plan(input_data: dict[str, Any]) -> dict[str, Any]:
     lab_url = input_data.get("lab_url", "")
-    parsed = urlparse(lab_url)
-    domain = parsed.netloc.lower().removeprefix("www.")
+    extra_urls_raw = input_data.get("extra_urls", [])
+    entry_urls: list[str] = []
+    allowed_domains: list[str] = []
+
+    def _add_url(url: str) -> None:
+        if not isinstance(url, str) or not url.strip():
+            return
+        u = url.strip()
+        parsed = urlparse(u)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            return
+        if u not in entry_urls:
+            entry_urls.append(u)
+        domain = parsed.netloc.lower().removeprefix("www.")
+        if domain and domain not in allowed_domains:
+            allowed_domains.append(domain)
+
+    _add_url(lab_url)
+    if isinstance(extra_urls_raw, list):
+        for extra in extra_urls_raw:
+            _add_url(extra)
+
     return {
         "lab_url": lab_url,
-        "allowed_domains": [domain] if domain else [],
-        "entry_urls": [lab_url] if lab_url else [],
+        "allowed_domains": allowed_domains,
+        "entry_urls": entry_urls,
         "crawl_limits": {
             "max_pages": 30,
             "max_depth": 2,
@@ -61,8 +81,10 @@ def build_lab_site_plan(input_data: dict[str, Any]) -> dict[str, Any]:
             "research_direction",
             "pi_info",
             "lab_member",
+            "alumni",
             "publication_ref",
             "position_signal",
+            "funding_signal",
         ],
         "known_risks": [],
     }

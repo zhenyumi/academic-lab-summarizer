@@ -18,8 +18,8 @@ ALLOWED_EVIDENCE_QUALITY = {
 }
 
 ALLOWED_CLAIM_TYPES = {
-    "research_direction", "pi_info", "lab_member",
-    "publication_ref", "position_signal", "lab_url",
+    "research_direction", "pi_info", "lab_member", "alumni",
+    "publication_ref", "position_signal", "funding_signal", "lab_url",
     "facility", "other",
 }
 
@@ -61,8 +61,16 @@ def audit(artifact_dir: Path) -> dict[str, Any]:
     successful_pages = sum(1 for p in pages if p.get("status_code") == 200)
     evidence_items = len(evidence)
     research_items = claim_type_counts.get("research_direction", 0)
+    extracted_research_items = sum(
+        1 for item in evidence
+        if item.get("claim_type") == "research_direction"
+        and item.get("extraction_status") in ("extracted", "partial")
+    )
     hiring_items = claim_type_counts.get("position_signal", 0)
     pi_info_items = claim_type_counts.get("pi_info", 0)
+    funding_signal_items = claim_type_counts.get("funding_signal", 0)
+    alumni_items = claim_type_counts.get("alumni", 0)
+    lab_member_items = claim_type_counts.get("lab_member", 0)
 
     weak_count = quality_counts.get("link_text_only", 0)
     none_count = quality_counts.get("none", 0)
@@ -78,8 +86,15 @@ def audit(artifact_dir: Path) -> dict[str, Any]:
         blocking.append("No pages were fetched from the lab site.")
     if not evidence:
         blocking.append("No evidence items were extracted.")
-    if research_items == 0 and evidence_items > 0:
-        blocking.append("No research direction evidence found.")
+    if extracted_research_items == 0 and evidence_items > 0:
+        warnings.append(
+            "No extracted research_direction evidence found on lab site; "
+            "proceeding in publication-first degraded mode."
+        )
+        repair_hints.append({
+            "field": "site_extraction",
+            "suggestion": "If the lab site is JS-rendered or minimal, retry with a browser tool or rely on publication and funding sources downstream.",
+        })
 
     hiring_link_text_only = [
         item for item in evidence
@@ -143,8 +158,12 @@ def audit(artifact_dir: Path) -> dict[str, Any]:
             "successful_pages": successful_pages,
             "evidence_items": evidence_items,
             "research_direction_items": research_items,
+            "extracted_research_direction_items": extracted_research_items,
             "position_signal_items": hiring_items,
             "pi_info_items": pi_info_items,
+            "lab_member_items": lab_member_items,
+            "alumni_items": alumni_items,
+            "funding_signal_items": funding_signal_items,
             "weak_evidence_ratio": weak_ratio,
             "pi_info_complete": pi_info_complete,
             "quality_counts": dict(quality_counts),

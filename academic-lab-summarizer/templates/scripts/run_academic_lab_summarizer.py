@@ -74,6 +74,19 @@ def read_audit_status(audit_path: Path) -> str:
         return "fail"
 
 
+def _all_artifacts_present(expected: list[str], target_dir: Path, allow_sample: bool) -> bool:
+    for name in expected:
+        if (target_dir / name).is_file():
+            continue
+        if allow_sample:
+            stem, dot, ext = name.rpartition(".")
+            sample_name = f"{stem}.sample.{ext}" if dot else f"{name}.sample"
+            if (target_dir / sample_name).is_file():
+                continue
+        return False
+    return True
+
+
 def build_manifest(
     input_data: dict,
     out_dir: Path,
@@ -88,41 +101,38 @@ def build_manifest(
         return f"{rel_prefix}{filename}"
 
     # Step 1: site evidence
-    site_audit_path = out_dir / "lab_site_audit.json"
-    if site_fixtures:
-        site_audit_path = site_fixtures / "lab_site_audit.json"
-    site_audit_status = read_audit_status(site_audit_path)
-    site_status = "completed" if site_audit_status in ("pass", "partial") else "failed"
+    site_dir = site_fixtures or out_dir
+    site_audit_status = read_audit_status(site_dir / "lab_site_audit.json")
+    site_files_ok = _all_artifacts_present(EXPECTED_SITE_ARTIFACTS, site_dir, allow_sample=site_fixtures is not None)
+    site_status = "completed" if site_audit_status in ("pass", "partial") and site_files_ok else "failed"
     site_artifacts = {a: artifact_entry(a) for a in EXPECTED_SITE_ARTIFACTS}
 
     # Step 2: publication profile
-    pub_audit_path = out_dir / "publication_audit.json"
-    if pub_fixtures:
-        pub_audit_path = pub_fixtures / "publication_audit.json"
-    pub_audit_status = read_audit_status(pub_audit_path)
+    pub_dir = pub_fixtures or out_dir
+    pub_audit_status = read_audit_status(pub_dir / "publication_audit.json")
 
-    if site_audit_status == "fail":
+    if site_audit_status == "fail" or site_status == "failed":
         pub_status = "skipped"
         pub_audit_status_val = "skipped"
         pub_artifacts = {}
     else:
         pub_audit_status_val = pub_audit_status
-        pub_status = "completed" if pub_audit_status in ("pass", "partial") else "failed"
+        pub_files_ok = _all_artifacts_present(EXPECTED_PUB_ARTIFACTS, pub_dir, allow_sample=pub_fixtures is not None)
+        pub_status = "completed" if pub_audit_status in ("pass", "partial") and pub_files_ok else "failed"
         pub_artifacts = {a: artifact_entry(a) for a in EXPECTED_PUB_ARTIFACTS}
 
     # Step 3: lab profile synthesis
-    fit_audit_path = out_dir / "lab_summary_audit.json"
-    if fit_fixtures:
-        fit_audit_path = fit_fixtures / "lab_summary_audit.json"
+    fit_dir = fit_fixtures or out_dir
 
-    if site_audit_status == "fail" or (pub_audit_status == "fail" and site_audit_status != "fail"):
+    if site_audit_status == "fail" or site_status == "failed" or pub_audit_status == "fail" or pub_status == "failed":
         fit_status = "skipped"
         fit_audit_status_val = "skipped"
         fit_artifacts = {}
     else:
-        fit_audit_status = read_audit_status(fit_audit_path)
+        fit_audit_status = read_audit_status(fit_dir / "lab_summary_audit.json")
         fit_audit_status_val = fit_audit_status
-        fit_status = "completed" if fit_audit_status in ("pass", "partial") else "failed"
+        fit_files_ok = _all_artifacts_present(EXPECTED_FIT_ARTIFACTS, fit_dir, allow_sample=fit_fixtures is not None)
+        fit_status = "completed" if fit_audit_status in ("pass", "partial") and fit_files_ok else "failed"
         fit_artifacts = {a: artifact_entry(a) for a in EXPECTED_FIT_ARTIFACTS}
 
     # overall_status

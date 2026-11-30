@@ -43,14 +43,14 @@ curl -s --get "https://api.openalex.org/authors" \
 
 Match on `display_name` + institution. Record the author id (e.g., `A5048491430`) and `orcid` if present — an ORCID match is the strongest disambiguation signal for `match_evidence.orcid_match`. If several same-name authors share the institution, keep all candidate author ids and prefer the one whose `works_count`/topics fit the lab; unresolved same-name ambiguity caps the match tier at `ambiguous`.
 
-3. **Fetch the author's works in the year range**:
+3. **Fetch the author's works in the year range** (use a dynamic 5–6 year window based on the current year, e.g., `[current_year - 5, current_year]`; optionally widen the query when inspecting historical funding acknowledgments or long-term PI trajectory):
 
 ```bash
 curl -s --get "https://api.openalex.org/works" \
-  --data-urlencode "filter=authorships.author.id:A5048491430,from_publication_date:2020-01-01,to_publication_date:2026-12-31" \
+  --data-urlencode "filter=authorships.author.id:A5048491430,from_publication_date:2021-01-01,to_publication_date:2026-12-31" \
   --data-urlencode "sort=publication_date:desc" \
   --data-urlencode "per_page=100" \
-  --data-urlencode "select=id,doi,title,publication_year,publication_date,type,authorships,primary_location,abstract_inverted_index,ids,cited_by_count"
+  --data-urlencode "select=id,doi,title,publication_year,publication_date,type,authorships,primary_location,abstract_inverted_index,ids,cited_by_count,grants"
 ```
 
 Check `meta.count` first; one page of 100 covers essentially any single PI. Use `cursor=*` pagination only if `meta.count` exceeds the page size.
@@ -117,6 +117,7 @@ Work object fields used for candidates:
 | `abstract` | Reconstructed from `abstract_inverted_index`; `""` if null/empty (then try Semantic Scholar as fallback) |
 | `match_evidence.affiliation_match` | PI's `authorships[].institutions[].display_name` vs lab institution: `"confirmed"` / `"likely"` / `"unknown"` |
 | `match_evidence.author_position` | PI's `author_position` (`first` / `last` / `middle`) |
+| `funding_acknowledgments` | `grants[]` mapped as `{"funder": g.funder_display_name, "award_id": g.award_id}` (global coverage across NIH, ERC, DFG, NSFC, JSPS, NHMRC, CIHR, UKRI, Wellcome, HHMI, Simons, etc., capturing both recent and historical awards) |
 
 ## Errors and Hazards
 
