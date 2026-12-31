@@ -384,8 +384,46 @@ def validate_artifacts(artifact_dir: Path, sample_names: bool = False) -> list[s
             if (profile.get("position_signal") != expected["overall_position_signal"] or
                     profile.get("postdoc_position_signal") != expected["postdoc_position_signal"]):
                 errors.append("lab_profile.json: position summary inconsistent with site evidence")
-        except (ValueError, KeyError, TypeError) as exc:
-            errors.append(f"Invalid position evidence: {exc}")
+            def optional(name):
+                path = resolve_path(artifact_dir, name, sample_names)
+                if not path:
+                    return None
+                return read_jsonl(path) if name.endswith(".jsonl") else load_json(path)
+
+            website = read_jsonl(site_path)
+            papers = optional("publications.curated.json") or {}
+            topics = optional("research_theme_profile.json") or {}
+            grants = optional("funding_records.jsonl")
+            inputs = optional("lab_summary_input.json") or {}
+            pub_audit = optional("publication_audit.json") or {}
+            year = int(observed[:4])
+            derived = {
+                "pi_career": runner["extract_pi_career"](website),
+                "team_summary": runner["extract_team_summary"](website),
+                "methods_and_models": runner["extract_methods_and_models"](website, papers),
+                "publication_trajectory": runner["extract_publication_trajectory"](
+                    papers, profile["pi_name"], year, topics),
+                "funding_summary": runner["build_funding_summary"](website, papers, grants, year, observed),
+                "publication_coverage": pub_audit.get("source_status", {}).get("coverage", "unverified"),
+                "publication_window": (optional("publication_search_plan.json") or {}).get("year_range"),
+                "confirmed_publication_count": len(confirmed_ids),
+                "likely_publication_count": len(likely_ids),
+            }
+            for field in ("pi_name", "lab_name", "institution", "lab_url"):
+                if field in inputs:
+                    derived[field] = inputs[field]
+            for field, value in derived.items():
+                if profile.get(field) != value:
+                    errors.append(f"lab_profile.json: {field} differs from source artifacts")
+            for theme in profile.get("research_themes", []):
+                for ref in theme.get("evidence_refs", []):
+                    parsed = parse_evidence_ref(ref)
+                    if parsed and parsed[0] == "site" and parsed[1] not in site_evidence_ids:
+                        errors.append(f"lab_profile.json: unknown site reference {ref}")
+            if any(r.get("lab_id", profile["lab_id"]) != profile["lab_id"] for r in grants or []):
+                errors.append("funding_records.jsonl: mismatched lab_id")
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            errors.append(f"Invalid profile evidence: {exc}")
 
     report_path = resolve_path(artifact_dir, "report.md", sample_names)
     if report_path:

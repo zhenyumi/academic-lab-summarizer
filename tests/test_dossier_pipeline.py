@@ -94,3 +94,34 @@ class DossierPipeline(unittest.TestCase):
         self.write("position_signals.json", signals)
         self.assertIn("differs from dated site", self.call(
             SYN, "validate_lab_summary_artifacts", self.directory, fail=True))
+
+    def test_new_group_complete_empty_search_and_sourced_career(self):
+        self.prepare()
+        source = self.directory / "lab_site_evidence.jsonl"
+        row = json.loads(source.read_text(encoding="utf-8-sig").splitlines()[1])
+        row.update(evidence_id=88, claim_type="pi_info", snippet="Postdoctoral training at Example Institute.",
+                   career_event={"stage": "postdoc", "institution": "Example Institute", "end": "2023"})
+        with source.open("a") as stream:
+            stream.write("\n" + json.dumps(row) + "\n")
+        self.call(SITE, "audit_lab_site_evidence", self.directory)
+        (self.directory / "publication_candidates.jsonl").write_text("")
+        log = self.directory / "publication_search_log.jsonl"
+        for coverage in ("unverified", "complete"):
+            sources = [] if coverage == "unverified" else ["openalex", "semantic_scholar", "pubmed", "biorxiv"]
+            log.write_text("".join(json.dumps({"source": name, "outcome": "no_results"}) + "\n"
+                                   for name in sources))
+            self.call(PUB, "run_publication_profile", *self.args)
+            self.call(PUB, "audit_publication_profile", self.directory)
+            self.synthesize()
+            profile = self.read("lab_profile.json")
+            self.assertEqual(coverage, profile["publication_coverage"])
+            self.assertEqual([], profile["important_publications"])
+            self.assertEqual("postdoc", profile["pi_career"][0]["stage"])
+            self.assertIsNone(profile["funding_summary"]["active_count"])
+            self.assertIsNone(profile["publication_trajectory"]["senior_author_ratio"])
+            self.call(MAIN, "run_academic_lab_summarizer", *self.args)
+            self.assertEqual("partial", self.read("lab_summary_manifest.json")["overall_status"])
+            self.call(SYN, "build_lab_summary_html", self.directory)
+        profile["pi_career"][0]["mentor"] = "Unsupported Example"
+        self.write("lab_profile.json", profile)
+        self.assertIn("pi_career differs", self.call(SYN, "validate_lab_summary_artifacts", self.directory, fail=True))

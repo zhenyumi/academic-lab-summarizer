@@ -79,7 +79,7 @@ the latest commits on main. Never overwrite an intervening remote edit.
   extraction to report. Resolve negatives, deadlines, mixed roles, fellowship
   conditions, open-until-filled notices and later closures per posting. Reject
   unsupported positives. Verify role summaries against the same evidence.
-- [ ] **D. Career, methods and resources.** Collect sourced training and faculty
+- [x] **D. Career, methods and resources.** Collect sourced training and faculty
   events with partial dates, mentors, concurrent positions and research history.
   Show research evolution, project roles, team and alumni destinations, method
   ownership, grant timelines, PI roles, missing coverage and conflicts. Test
@@ -110,3 +110,4 @@ on main. Roll back by reverting the relevant commits in reverse dependency order
 - A · Canonical handoff, explicit evidence gaps and validation gates tested from raw fixtures through packaging and a failed rerun.
 - C · Dated role-specific signals, negative notices and later closures verified through report validation.
 - B · Verified identity conflicts, history and deduplication, search coverage, raw input preservation and synthetic sample links. Ignored runtime data outside standard directories as well.
+- D · Tested PI history, current-group contributions, recruitment, team and funding against sources. A new group with empty publication input passes as partial with distinct coverage states.
