@@ -38,7 +38,7 @@ Response: `esearchresult.count` (total — record it for count reconciliation) a
 
 ```bash
 curl -s --get "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi" \
-  --data-urlencode "db=pubmed" --data-urlencode "id=39984857,39984678" \
+  --data-urlencode "db=pubmed" --data-urlencode "id=PMID_EXAMPLE_0,PMID_EXAMPLE_1" \
   --data-urlencode "retmode=json"
 ```
 
@@ -48,7 +48,7 @@ Fields used: `uid`, `title`, `authors`, `pubdate`, `source`, `fulljournalname`, 
 
 ```bash
 curl -s --get "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi" \
-  --data-urlencode "db=pubmed" --data-urlencode "id=39984857" \
+  --data-urlencode "db=pubmed" --data-urlencode "id=PMID_EXAMPLE_0" \
   --data-urlencode "rettype=abstract" --data-urlencode "retmode=text"
 ```
 
@@ -75,7 +75,7 @@ Batch multiple PMIDs in one `id` list. `retmode=xml` returns full PubMed XML (ci
 | `publication_candidates.jsonl` field | PubMed source |
 |---|---|
 | `source_db` | `"pubmed"` |
-| `source_id` | PMID (integer string), e.g. `39984857` |
+| `source_id` | PMID (integer string), e.g. `PMID_EXAMPLE_0` |
 | `source_url` | `https://pubmed.ncbi.nlm.nih.gov/{pmid}/` |
 | `doi` | `elocationid` (strip leading `doi:`) or `articleids` entry of type `doi` |
 | `title` | `title` from esummary |

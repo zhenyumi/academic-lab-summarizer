@@ -38,7 +38,7 @@ ALLOWED_SOURCE_TIER = {0, 1, 2}
 
 ALLOWED_OUTCOME = {
     "found_sufficient", "found_insufficient", "no_results",
-    "error", "skipped", "not_activated",
+    "error", "skipped", "not_activated", "timeout", "rate_limited",
 }
 
 ALLOWED_AUDIT_STATUS = {"pass", "partial", "fail"}
@@ -71,7 +71,11 @@ def _load_jsonl(path: Path) -> tuple[list[dict[str, Any]], list[str]]:
                 if not line:
                     continue
                 try:
-                    rows.append(json.loads(line))
+                    item = json.loads(line)
+                    if isinstance(item, dict):
+                        rows.append(item)
+                    else:
+                        errors.append(f"{path.name} line {i}: expected an object")
                 except json.JSONDecodeError as exc:
                     errors.append(f"{path.name} line {i}: JSON decode error: {exc}")
     except Exception as exc:
@@ -126,7 +130,9 @@ def _validate_candidates(rows: list[dict[str, Any]]) -> list[str]:
             if field not in row:
                 errors.append(f"{label} missing required field: {field}")
         cid = row.get("candidate_id")
-        if isinstance(cid, int):
+        if type(cid) is not int:
+            errors.append(f"{label} candidate_id must be an integer")
+        else:
             if cid in seen_ids:
                 errors.append(f"{label} duplicate candidate_id: {cid}")
             seen_ids.add(cid)
@@ -159,6 +165,8 @@ def _validate_curated(data: Any, candidates: list[dict[str, Any]] | None) -> lis
         errors.append("publications.curated.json publications must be a list.")
         return errors
     seen_ids: set[int] = set()
+    raw = {c.get("candidate_id"): c for c in candidates or [] if type(c.get("candidate_id")) is int}
+    used = set()
     for i, pub in enumerate(pubs):
         label = f"publications.curated.json publications[{i}]"
         for field in ("candidate_id", "title", "authors", "year", "match_tier",
@@ -166,7 +174,9 @@ def _validate_curated(data: Any, candidates: list[dict[str, Any]] | None) -> lis
             if field not in pub:
                 errors.append(f"{label} missing required field: {field}")
         cid = pub.get("candidate_id")
-        if isinstance(cid, int):
+        if type(cid) is not int:
+            errors.append(f"{label} candidate_id must be an integer")
+        else:
             if cid in seen_ids:
                 errors.append(f"{label} duplicate candidate_id in curated: {cid}")
             seen_ids.add(cid)
@@ -174,6 +184,33 @@ def _validate_curated(data: Any, candidates: list[dict[str, Any]] | None) -> lis
             errors.append(f"{label} invalid match_tier: {pub['match_tier']}")
         if pub.get("source_db") and pub["source_db"] not in ALLOWED_SOURCE_DB:
             errors.append(f"{label} invalid source_db: {pub['source_db']}")
+        raw_ids = pub.get("source_candidate_ids", [cid])
+        if not isinstance(raw_ids, list) or not raw_ids or any(type(k) is not int for k in raw_ids):
+            errors.append(f"{label} invalid source_candidate_ids")
+            continue
+        if candidates is not None and (cid not in raw_ids or any(k not in raw or k in used for k in raw_ids)):
+            errors.append(f"{label} unknown or reused source candidate")
+        used.update(raw_ids)
+        if pub.get("research_stage", "unknown") not in {"phd", "postdoc", "previous_lab", "current_lab", "cross_stage", "unknown"}:
+            errors.append(f"{label} invalid research_stage")
+        if pub.get("lab_contribution", "unknown") not in {"led", "co_led", "collaboration", "none", "unknown"}:
+            errors.append(f"{label} invalid lab_contribution")
+        if pub.get("match_tier") in ("confirmed", "likely"):
+            if pub.get("author_identity", "confirmed") != "confirmed" or pub.get("research_stage") in ("phd", "postdoc", "previous_lab"):
+                errors.append(f"{label} historical or ambiguous PI included as current lab output")
+            if pub.get("lab_contribution") == "none" or (pub.get("research_stage") == "cross_stage"
+                    and pub.get("lab_contribution") not in {"led", "co_led", "collaboration"}):
+                errors.append(f"{label} lacks current group contribution")
+            for k in raw_ids:
+                row = raw.get(k, {})
+                evidence = row.get("match_evidence") or {}
+                if not isinstance(evidence, dict) or row.get("match_tier") == "rejected" or any(
+                    evidence.get(field) in (False, "mismatch", "rejected")
+                    for field in ("pi_name_match", "orcid_match", "author_id_match")
+                ):
+                    errors.append(f"{label} contradicts explicit exclusion on source {k}")
+    if candidates is not None and set(raw) != used:
+        errors.append("Not all source candidates were accounted for")
     tier_counts = data.get("tier_counts")
     if isinstance(tier_counts, dict):
         for tier in ("confirmed", "likely", "ambiguous", "rejected"):
@@ -232,7 +269,16 @@ def _validate_audit(data: Any) -> list[str]:
             if field not in metrics:
                 errors.append(f"publication_audit.json metrics missing field: {field}")
     ss = data.get("source_status")
-    if isinstance(ss, dict):
+    if not isinstance(ss, dict):
+        errors.append("publication_audit.json missing source status object")
+    else:
+        if ss.get("coverage", "unverified") not in {"complete", "partial", "unverified"}:
+            errors.append("publication_audit.json invalid coverage")
+        if "coverage" in ss and not metrics.get("sufficient") and (
+            ss.get("stop_reason") in {"tier0_sufficient", "tier0_plus_tier1_sufficient", "tier1_sufficient", "tier1_plus_tier2_sufficient"}
+            or data.get("status") == "pass"
+        ):
+            errors.append("publication_audit.json insufficient evidence reported as sufficient")
         for field in ("tier0_available", "tier1_sufficient", "tier2_attempted", "stop_reason", "sources"):
             if field not in ss:
                 errors.append(f"publication_audit.json source_status missing field: {field}")
@@ -352,7 +398,7 @@ def validate_dir(artifact_dir: Path, sample_names: bool = False) -> list[str]:
     curated_data, read_errors = _load_json(curated_path)
     errors.extend(read_errors)
     if curated_data is not None:
-        errors.extend(_validate_curated(curated_data, candidates if candidates else None))
+        errors.extend(_validate_curated(curated_data, candidates))
 
     evidence_path = artifact_dir / (
         SAMPLE_NAME_MAP["publication_evidence.jsonl"]
@@ -381,6 +427,17 @@ def validate_dir(artifact_dir: Path, sample_names: bool = False) -> list[str]:
     if themes_data is not None:
         errors.extend(_validate_themes(themes_data, curated_data))
 
+    if isinstance(curated_data, dict):
+        lab_id = curated_data.get("lab_id")
+        for record in [plan_data, themes_data, audit_data, *candidates, *evidence_rows]:
+            if isinstance(record, dict) and record.get("lab_id", lab_id) != lab_id:
+                errors.append("Mismatched lab_id across publication artifacts")
+                break
+        pubs = curated_data.get("publications")
+        if isinstance(pubs, list):
+            ids = {pub.get("candidate_id") for pub in pubs if isinstance(pub, dict) and type(pub.get("candidate_id")) is int}
+            if any(type(e.get("candidate_id")) is not int or e["candidate_id"] not in ids for e in evidence_rows):
+                errors.append("Unresolvable candidate_id in publication_evidence.jsonl")
     return errors
 
 

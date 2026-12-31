@@ -28,7 +28,7 @@ Repo policy applies on top: minimum 1s delay, exponential backoff on 429/503, sk
 1. **DOI verification (primary use)** — for each candidate from Tier 0/1 with a DOI but missing/inconsistent venue or date:
 
 ```bash
-curl -s "https://api.crossref.org/works/10.1038%2Fnature12373?mailto=you@example.com"
+curl -s "https://api.crossref.org/works/10.0000%2Fexample.paper?mailto=you@example.com"
 ```
 
 URL-encode the DOI (`/` → `%2F`). Verify `container-title`, `published.date-parts`, `publisher`, and `type`; store publication year as primary and online/print dates as supplementary per the contract's Date Rules.
@@ -63,13 +63,13 @@ Useful filters: `from-pub-date` / `until-pub-date`, `from-online-pub-date`, `typ
 {
   "status": "ok",
   "message": {
-    "DOI": "10.1038/nature12373",
-    "title": ["Nanometre-scale thermometry in a living cell"],
-    "author": [{"given": "G.", "family": "Kucsko", "sequence": "first"}],
-    "publisher": "Springer Science and Business Media LLC",
+    "DOI": "10.0000/example.paper",
+    "title": ["Synthetic example"],
+    "author": [{"given": "G.", "family": "Doe", "sequence": "first"}],
+    "publisher": "Example Publisher",
     "type": "journal-article",
     "published": {"date-parts": [[2013, 7, 31]]},
-    "container-title": ["Nature"],
+    "container-title": ["Example Journal"],
     "abstract": "<p>Abstract with HTML tags...</p>"
   }
 }

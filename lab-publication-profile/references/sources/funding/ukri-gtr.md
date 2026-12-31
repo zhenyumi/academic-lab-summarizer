@@ -42,7 +42,7 @@ curl -s --get "https://gtr.ukri.org/gtr/api/projects" \
   --data-urlencode "s=25"
 ```
 
-Fields: `title`, `identifiers.identifier` (grant reference e.g. `MR/X012345/1`), `status` (`Active` / `Closed`), `start`, `end`, `grantCategory`, `leadFunder` (`MRC`, `BBSRC`, etc.), `abstractText`, `fund.valuePounds.amount`.
+Fields: `title`, `identifiers.identifier` (grant reference e.g. `EXAMPLE_REFERENCE`), `status` (`Active` / `Closed`), `start`, `end`, `grantCategory`, `leadFunder` (`MRC`, `BBSRC`, etc.), `abstractText`, `fund.valuePounds.amount`.
 
 ## Mapping to `funding_records.jsonl`
 

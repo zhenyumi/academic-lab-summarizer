@@ -107,7 +107,7 @@ class TestImportantPublicationQuality(unittest.TestCase):
             {
                 "candidate_id": 1,
                 "source_type": "pmc",
-                "source_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC1/",
+                "source_url": "https://example.org/mock/PMC1",
                 "retrieval_status": "available",
                 "text": (
                     "The mechanism linking 16p11.2 deletion to interneuron dysfunction is unclear. "
@@ -118,7 +118,7 @@ class TestImportantPublicationQuality(unittest.TestCase):
             {
                 "candidate_id": 99,
                 "source_type": "pmc",
-                "source_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC99/",
+                "source_url": "https://example.org/mock/PMC99",
                 "retrieval_status": "available",
                 "text": "This non-important publication must not be added to the important set.",
             },

@@ -51,9 +51,9 @@ Inspect `PrincipalInvestigators[]` (`is_contact_pi`, `full_name`) to confirm whe
 | `funding_records.jsonl` field | NIH RePORTER field |
 |---|---|
 | `source_db` | `"nih_reporter"` |
-| `award_id` | `project_num` (e.g., `5R01NS123456-03`) |
+| `award_id` | `project_num` (e.g., `EXAMPLE_GRANT_03`) |
 | `title` | `project_title` |
-| `funder` | `agency_ic_admin.abbreviation` + `" / NIH"` (e.g., `"NINDS / NIH"`) |
+| `funder` | `agency_ic_admin.abbreviation` + `" / NIH"` (e.g., `"Example Funder"`) |
 | `funding_type` | `"government_grant"` (or `"fellowship_support"` for T32/F32/K99) |
 | `status` | `"active"` if `is_active == true` or `project_end_date` is future, else `"historical"` |
 | `start_date` / `end_date` | `project_start_date` / `project_end_date` (ISO date prefix `YYYY-MM-DD`) |
@@ -63,5 +63,5 @@ Inspect `PrincipalInvestigators[]` (`is_contact_pi`, `full_name`) to confirm whe
 
 ## Hazards
 
-- NIH RePORTER returns annual budget segments per `appl_id`; deduplicate by core project number (e.g., `R01NS123456`) when counting distinct active grants while keeping the latest end date.
+- NIH RePORTER returns annual budget segments per `appl_id`; deduplicate by core project number (e.g., `EXAMPLE_GRANT`) when counting distinct active grants while keeping the latest end date.
 - `org_names` matching is substring-based — verify `organization.org_name` and city/state against the lab's institution.

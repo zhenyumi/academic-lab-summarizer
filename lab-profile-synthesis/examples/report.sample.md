@@ -1,4 +1,4 @@
-# Lab Profile: Doe Neural Development Lab
+# Lab Profile: Doe Example Lab
 
 ## PI: Jane Doe
 

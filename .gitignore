@@ -68,3 +68,28 @@ Thumbs.db
 # Project-specific local directories
 find-academic-position/
 docs/
+
+# Private inputs and generated dossiers, also outside the standard workspace.
+# Keep the synthetic *.sample.json and *.sample.jsonl files tracked.
+lab_summary_input.json
+lab_summary_manifest.json
+lab_pages.jsonl
+lab_site_plan.json
+lab_site_evidence.jsonl
+lab_site_audit.json
+publication_candidates.jsonl
+publication_evidence.jsonl
+publication_search_plan.json
+publication_search_log.jsonl
+publications.curated*.json
+!publications.curated*.sample.json
+publication_audit.json
+funding_records.jsonl
+discipline_context.json
+research_theme_profile.json
+position_signals.json
+lab_summary_assessment.json
+lab_summary_audit.json
+lab_profile.json
+report.md
+report.html

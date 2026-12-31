@@ -1,9 +1,9 @@
 {
   "lab_id": "example-lab-001",
-  "lab_name": "Doe Neural Development Lab",
+  "lab_name": "Doe Example Lab",
   "pi_name": "Jane Doe",
   "institution": "Example University",
-  "lab_url": "https://example.edu/doe-lab",
+  "lab_url": "https://example.org/doe-lab",
   "research_themes": [
     {
       "theme": "Neural crest cell migration",
@@ -43,7 +43,7 @@
       "evidence_level": "abstract",
       "summary_source": {
         "type": "abstract",
-        "source_url": "https://openalex.org/W12345",
+        "source_url": "https://example.org/mock/W12345",
         "retrieval_status": "available"
       }
     },
@@ -68,7 +68,7 @@
       "evidence_level": "abstract",
       "summary_source": {
         "type": "abstract",
-        "source_url": "https://pubmed.ncbi.nlm.nih.gov/12345678",
+        "source_url": "https://example.org/mock/12345678",
         "retrieval_status": "available"
       }
     },
@@ -93,7 +93,7 @@
       "evidence_level": "abstract",
       "summary_source": {
         "type": "abstract",
-        "source_url": "https://www.semanticscholar.org/paper/abc123",
+        "source_url": "https://example.org/mock/abc123",
         "retrieval_status": "available"
       }
     },
@@ -118,7 +118,7 @@
       "evidence_level": "abstract",
       "summary_source": {
         "type": "abstract",
-        "source_url": "https://www.biorxiv.org/content/10.1101/2024.01.01.123456",
+        "source_url": "https://example.org/mock/examplepreprint",
         "retrieval_status": "available"
       }
     }

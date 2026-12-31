@@ -57,7 +57,7 @@ Filter locally to the plan's `year_range` (`year` or `publicationDate`). Paginat
 3. **DOI-based cross-check / abstract fallback** for candidates from other sources:
 
 ```
-GET /graph/v1/paper/DOI:10.1038/s41586-021-03819-2?fields=title,year,abstract,venue,authors,externalIds
+GET /graph/v1/paper/DOI:10.0000/example.paper?fields=title,year,abstract,venue,authors,externalIds
 ```
 
 Also accepts `ARXIV:{id}`, `PMID:{id}`, `PMCID:{id}`, `CorpusId:{id}`, or the 40-char S2 `paperId`. Use this when OpenAlex returned no abstract.
@@ -67,7 +67,7 @@ Also accepts `ARXIV:{id}`, `PMID:{id}`, `PMCID:{id}`, `CorpusId:{id}`, or the 40
 ```bash
 curl -s -X POST -H "x-api-key: $S2_API_KEY" -H "Content-Type: application/json" \
   "https://api.semanticscholar.org/graph/v1/paper/batch?fields=title,year,abstract,externalIds" \
-  -d '{"ids": ["DOI:10.1038/nature12373", "PMID:34567890"]}'
+  -d '{"ids": ["DOI:10.0000/example.paper", "PMID:PMID_EXAMPLE_4"]}'
 ```
 
 ## Key Endpoints
@@ -84,16 +84,16 @@ curl -s -X POST -H "x-api-key: $S2_API_KEY" -H "Content-Type: application/json" 
 
 ```json
 {
-  "paperId": "dc32a984b651256a8ec282be52310e6bd33d9815",
-  "title": "Highly accurate protein structure prediction with AlphaFold",
+  "paperId": "EXAMPLE_PAPER_ID",
+  "title": "Synthetic example",
   "year": 2021,
   "abstract": "Full plain-text abstract...",
-  "venue": "Nature",
+  "venue": "Example Journal",
   "publicationTypes": ["JournalArticle"],
-  "externalIds": {"DOI": "10.1038/s41586-021-03819-2", "PubMed": "34265844"},
+  "externalIds": {"DOI": "10.0000/example.paper", "PubMed": "PMID_EXAMPLE_3"},
   "isOpenAccess": true,
   "openAccessPdf": {"url": "https://...pdf", "status": "HYBRID"},
-  "authors": [{"authorId": "47921134", "name": "J. Jumper"}]
+  "authors": [{"authorId": "EXAMPLE_AUTHOR_ID", "name": "J. Doe"}]
 }
 ```
 

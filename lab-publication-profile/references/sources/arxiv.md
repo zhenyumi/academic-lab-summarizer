@@ -41,7 +41,7 @@ curl -s --get "https://export.arxiv.org/api/query" \
 | Parameter | Default | Description |
 |---|---|---|
 | `search_query` | -- | Field prefixes + booleans (see below) |
-| `id_list` | -- | Comma-separated arXiv ids, e.g. `2103.15348,2005.14165` |
+| `id_list` | -- | Comma-separated arXiv ids, e.g. `ARXIV_EXAMPLE_1,ARXIV_EXAMPLE_2` |
 | `start` | 0 | Pagination offset |
 | `max_results` | 10 | Results per request (max 2000) |
 | `sortBy` | `relevance` | `relevance`, `submittedDate`, `lastUpdatedDate` |
@@ -57,7 +57,7 @@ Per `<entry>`:
 
 | Element | Candidate use |
 |---|---|
-| `<id>` | `http://arxiv.org/abs/2103.15348v2` → strip to arXiv id |
+| `<id>` | `http://arxiv.org/abs/ARXIV_EXAMPLE_1v2` → strip to arXiv id |
 | `<title>` | Title |
 | `<summary>` | Abstract |
 | `<published>` | Submission date → `year` / `preprint_date` |
@@ -73,7 +73,7 @@ Namespace: `http://www.w3.org/2005/Atom` with arXiv extensions in `http://arxiv.
 | `publication_candidates.jsonl` field | arXiv source |
 |---|---|
 | `source_db` | `"arxiv"` |
-| `source_id` | arXiv id without version, e.g. `2103.15348` |
+| `source_id` | arXiv id without version, e.g. `ARXIV_EXAMPLE_1` |
 | `source_url` | `https://arxiv.org/abs/{id}` |
 | `doi` | `<arxiv:doi>` when present; else `""` |
 | `title` | `<title>` (collapse internal whitespace/newlines) |

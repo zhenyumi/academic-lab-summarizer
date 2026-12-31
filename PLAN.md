@@ -70,7 +70,7 @@ the latest commits on main. Never overwrite an intervening remote edit.
   default, keep explicit samples separate, and stop on missing or mismatched
   inputs before writing. Enforce validation at the workflow boundary. Support
   metadata-only work with explicit gaps. Test invalid, partial and complete runs.
-- [ ] **B. Publication evidence.** Verify PI identity before attribution, separate
+- [x] **B. Publication evidence.** Verify PI identity before attribution, separate
   author order and correspondence, preserve stage, role and reviewed exclusions.
   Track versions, per-source observations before deduplication, retrieval limits
   and unknowns. Correct OpenAlex funding fields. Test short surnames, namesakes,
@@ -109,3 +109,4 @@ on main. Roll back by reverting the relevant commits in reverse dependency order
 
 - A · Canonical handoff, explicit evidence gaps and validation gates tested from raw fixtures through packaging and a failed rerun.
 - C · Dated role-specific signals, negative notices and later closures verified through report validation.
+- B · Verified identity conflicts, history and deduplication, search coverage, raw input preservation and synthetic sample links. Ignored runtime data outside standard directories as well.

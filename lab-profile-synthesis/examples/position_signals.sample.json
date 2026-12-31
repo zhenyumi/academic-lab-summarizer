@@ -3,7 +3,7 @@
   "signals": [
     {
       "signal_id": 1,
-      "source_url": "https://example.edu/doe-lab/join",
+      "source_url": "https://example.org/doe-lab/join",
       "snippet": "We are seeking a postdoctoral fellow to study neural crest migration starting Fall 2026. Please send CV and statement through the lab contact form.",
       "position_category": "postdoc",
       "signal_strength": "confirmed_opening",
@@ -16,7 +16,7 @@
     },
     {
       "signal_id": 2,
-      "source_url": "https://example.edu/doe-lab",
+      "source_url": "https://example.org/doe-lab",
       "snippet": "Join our team!",
       "position_category": "other",
       "signal_strength": "generic_recruitment",

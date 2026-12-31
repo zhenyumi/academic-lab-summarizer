@@ -29,7 +29,7 @@ Note: OpenAIRE also indexes **UKRI**, **SNSF**, **DFG**, **Wellcome**, **ANR**, 
 
 ### 2. Inspect Specific CORDIS Grant ID
 
-When a grant number is known (e.g., from OpenAlex `grants[]`, lab website, or OpenAIRE `code`, such as `101045678` or `865432`):
+When a grant number is known (e.g., from OpenAlex `funders[]` and `awards[]`, lab website, or OpenAIRE `code`, such as `EXAMPLE_AWARD_A` or `EXAMPLE_AWARD_B`):
 
 ```text
 https://cordis.europa.eu/project/id/{grant_id}

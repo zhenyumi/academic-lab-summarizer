@@ -3,13 +3,14 @@
 This template is stdlib-only and does not perform network requests.
 For real runs, retrieve candidates via the live retrieval flow documented in
 references/sources/, write them to publication_candidates.jsonl in the output
-directory, then run this script with --fixtures pointing at that directory.
+directory, then run this script. --fixtures also accepts an explicit example directory.
 """
 
 from __future__ import annotations
 
 import argparse
-from datetime import datetime
+from collections import Counter
+from datetime import date
 import json
 import re
 from pathlib import Path
@@ -63,7 +64,7 @@ def normalize_doi(doi: str | None) -> str:
         if doi.lower().startswith(prefix):
             doi = doi[len(prefix):]
             break
-    return doi.lower()
+    return doi.strip().casefold()
 
 
 def validate_source_record(
@@ -263,7 +264,7 @@ def build_search_plan(input_data: dict[str, Any]) -> dict[str, Any]:
     pi_name = input_data.get("pi_name", "")
     institution = input_data.get("institution", "")
     biomedical = bool(input_data.get("biomedical_relevant", False))
-    current_year = datetime.now().year
+    current_year = date.fromisoformat(input_data["as_of"]).year if input_data.get("as_of") else date.today().year
     raw_yr = input_data.get("year_range")
     if (
         isinstance(raw_yr, list)
@@ -274,6 +275,8 @@ def build_search_plan(input_data: dict[str, Any]) -> dict[str, Any]:
     else:
         year_range = [current_year - 5, current_year]
 
+    if year_range[1] < year_range[0]:
+        raise ValueError("Reversed publication year range")
     sources = []
     for source, meta in SOURCE_TIERS.items():
         if meta["tier"] == 0:
@@ -303,6 +306,7 @@ def build_search_plan(input_data: dict[str, Any]) -> dict[str, Any]:
             })
 
     return {
+        "lab_id": input_data.get("lab_id"),
         "lab_name": lab_name,
         "pi_name": pi_name,
         "institution": institution,
@@ -325,98 +329,70 @@ def _tier1_sufficient(confirmed: int, likely: int) -> bool:
     return confirmed >= 1 or likely >= 2
 
 
-def _build_source_status(
-    source_db_counts: dict[str, int],
-    tier1_sufficient: bool,
-    tier2_attempted: bool,
-    biomedical: bool,
-) -> dict[str, Any]:
-    tier0_activated = source_db_counts.get("lab_website", 0) > 0
+def _source_status(plan, raw, publications, log):
+    """Observed retrieval and curated sufficiency are different measurements."""
+    counts = Counter(c["source_db"] for c in raw)
+    attempts = {}
+    for row in log:
+        name, outcome = row["source"], row["outcome"]
+        if name not in SOURCE_TIERS or outcome not in {
+            "success", "no_results", "skipped", "rate_limited", "timeout", "error"
+        }:
+            raise ValueError(f"Invalid source log row: {name} / {outcome}")
+        attempts[name] = row
+
     sources = []
-    for source, meta in SOURCE_TIERS.items():
-        tier = _source_tier(source, biomedical)
-        role = meta["role"]
-        count = source_db_counts.get(source, 0)
-        activated = False
-        activation_reason = "not_activated"
-        outcome = "skipped"
+    biomedical = plan.get("biomedical_relevant", False)
+    for name, meta in SOURCE_TIERS.items():
+        entry = attempts.get(name, {})
+        outcome = entry.get("outcome", "not_activated")
+        if counts[name] and outcome in ("success", "not_activated", "no_results"):
+            outcome = "found_sufficient" if any(
+                p.get("match_tier") in {"confirmed", "likely"}
+                and name in _publication_sources(p) for p in publications
+            ) else "found_insufficient"
+        elif outcome == "success":
+            outcome = "no_results"
+        source = {
+            "source": name, "tier": _source_tier(name, biomedical), "role": meta["role"],
+            "activated": bool(counts[name] or (entry and outcome != "skipped")),
+            "activation_reason": entry.get("activation_reason", "observed" if counts[name] or entry else "not_recorded"),
+            "outcome": outcome, "candidates": counts[name],
+            "duplicates": counts[name] - sum(p.get("source_db") == name for p in publications),
+        }
+        if "rate_limit_state" in entry:
+            source["rate_limit_state"] = entry["rate_limit_state"]
+        sources.append(source)
 
-        if tier == 0:
-            activated = tier0_activated
-            activation_reason = "publication_ref_in_site_evidence" if tier0_activated else "no_publication_ref"
-            if tier0_activated:
-                outcome = "found_sufficient" if count > 0 else "no_results"
-            else:
-                outcome = "skipped"
-        elif tier == 1:
-            if meta.get("always_activate"):
-                activated = True
-                activation_reason = "default"
-            elif meta.get("requires") == "biomedical_relevant" and biomedical:
-                activated = True
-                activation_reason = "biomedical_relevant"
-            elif source == "biorxiv" and biomedical:
-                activated = True
-                activation_reason = "biomedical_relevant"
-            if activated:
-                outcome = "found_sufficient" if count > 0 else "no_results"
-        elif tier == 2 and tier2_attempted:
-            activated = True
-            activation_reason = "tier1_insufficient"
-            outcome = "found_sufficient" if count > 0 else "no_results"
+    def sufficient(rows):
+        tiers = Counter(p["match_tier"] for p in rows)
+        return _tier1_sufficient(tiers["confirmed"], tiers["likely"])
 
-        sources.append({
-            "source": source, "tier": tier, "role": role,
-            "activated": activated, "activation_reason": activation_reason,
-            "outcome": outcome, "candidates": count,
-        })
-
-    tier1_has_results = any(
-        source_db_counts.get(s, 0) > 0
-        for s, m in SOURCE_TIERS.items()
-        if _source_tier(s, biomedical) == 1
-        and (
-            m.get("always_activate")
-            or (m.get("requires") == "biomedical_relevant" and biomedical)
-            or (s == "biorxiv" and biomedical)
-        )
-    )
-    if tier0_activated and tier1_sufficient:
-        stop_reason = "tier0_plus_tier1_sufficient" if tier1_has_results else "tier0_sufficient"
-    elif tier1_sufficient:
-        stop_reason = "tier1_sufficient"
-    elif tier2_attempted:
-        stop_reason = "tier1_plus_tier2_sufficient"
+    primary = {s["source"] for s in plan["search_sources"] if s["tier"] <= 1}
+    first_ok = sufficient(p for p in publications if primary.intersection(_publication_sources(p)))
+    second = any(s["tier"] == 2 and s["activated"] for s in sources)
+    site = bool(counts["lab_website"])
+    if first_ok:
+        reason = "tier0_plus_tier1_sufficient" if site else "tier1_sufficient"
+    elif second:
+        reason = "tier1_plus_tier2_sufficient" if sufficient(publications) else "all_tiers_insufficient"
     else:
-        stop_reason = "insufficient_tier1"
-
+        reason = "insufficient_tier1"
+    covered = {s["source"] for s in sources if s["outcome"] in
+               {"no_results", "found_sufficient", "found_insufficient"}}
+    complete = primary - {"lab_website"} <= covered
     return {
-        "tier0_available": tier0_activated,
-        "tier1_sufficient": tier1_sufficient,
-        "tier2_attempted": tier2_attempted,
-        "stop_reason": stop_reason,
-        "sources": sources,
+        "tier0_available": site, "tier1_sufficient": first_ok, "tier2_attempted": second,
+        "stop_reason": reason, "sources": sources,
+        "coverage": "complete" if complete else "partial" if covered else "unverified",
     }
 
 
-def _human_readable_rationale(candidate: dict[str, Any]) -> str:
-    me = candidate.get("match_evidence", {})
-    parts = []
-    pi_match = me.get("pi_name_match")
-    if pi_match in ("confirmed", "partial"):
-        parts.append(f"PI name {pi_match} as author")
-    aff_match = me.get("affiliation_match")
-    if aff_match in ("confirmed", "likely"):
-        parts.append(f"affiliation {aff_match}")
-    if me.get("topic_overlap"):
-        parts.append("topic overlaps with lab research")
-    if not parts:
-        return "Match evidence insufficient for confident classification."
-    return "; ".join(parts) + "."
+def _publication_sources(publication):
+    return {publication.get("source_db")} | {r["source_db"] for r in publication.get("also_seen_in", [])}
 
 
 _AFFILIATION_RANK = {"confirmed": 3, "likely": 2, "partial": 1, "unknown": 0}
-_PI_MATCH_RANK = {True: 3, "confirmed": 3, "partial": 2, False: 1, "unknown": 0}
 _PUB_TYPE_RANK = {"peer_reviewed": 3, "preprint": 2, "unknown": 1}
 _SOURCE_PRECEDENCE = {
     "lab_website": 6,
@@ -460,39 +436,53 @@ def _merge_candidate_pair(primary: dict[str, Any], secondary: dict[str, Any]) ->
         if secondary.get("preprint_date"):
             merged["preprint_date"] = secondary["preprint_date"]
 
-    # Prefer richer abstract
-    if candidate_needs_abstract(merged) and not candidate_needs_abstract(secondary):
-        merged["abstract"] = secondary.get("abstract", "")
-    elif not candidate_needs_abstract(secondary) and len(secondary.get("abstract", "")) > len(merged.get("abstract", "")):
-        merged["abstract"] = secondary.get("abstract", "")
+    # Keep abstracts and method claims attached to the correct version.
+    if p_type == s_type and not candidate_needs_abstract(secondary) and (
+        candidate_needs_abstract(merged) or len(secondary["abstract"]) > len(merged["abstract"])
+    ):
+        merged["abstract"] = secondary["abstract"]
+        merged["abstract_source_url"] = secondary.get("source_url")
+    if p_type == s_type and secondary.get("methods"):
+        merged["methods"] = list(merged.get("methods") or []) + secondary["methods"]
 
     for field in ("doi", "venue", "source_url", "preprint_date", "online_date"):
         if not merged.get(field) and secondary.get(field):
             merged[field] = secondary[field]
 
-    if len(secondary.get("authors") or []) > len(merged.get("authors") or []):
+    if p_type == s_type and len(secondary.get("authors") or []) > len(merged.get("authors") or []):
         merged["authors"] = secondary["authors"]
 
-    # Merge match_evidence conservatively upward
+    # Do not let a positive hit override a conflicting identity or a review.
     me_a = dict(merged.get("match_evidence") or {})
     me_b = dict(secondary.get("match_evidence") or {})
     aff_a = me_a.get("affiliation_match", "unknown")
     aff_b = me_b.get("affiliation_match", "unknown")
-    if _AFFILIATION_RANK.get(aff_b, 0) > _AFFILIATION_RANK.get(aff_a, 0):
+    if p_type == s_type and _AFFILIATION_RANK.get(aff_b, 0) > _AFFILIATION_RANK.get(aff_a, 0):
         me_a["affiliation_match"] = aff_b
 
     pi_a = me_a.get("pi_name_match", "unknown")
     pi_b = me_b.get("pi_name_match", "unknown")
-    if _PI_MATCH_RANK.get(pi_b, 0) > _PI_MATCH_RANK.get(pi_a, 0):
+    if pi_b in (False, "rejected", "mismatch") or pi_a in ("unknown", None):
         me_a["pi_name_match"] = pi_b
-
-    for bfield in ("topic_overlap", "coauthor_overlap", "lab_page_overlap", "corresponding_author"):
-        if me_b.get(bfield):
-            me_a[bfield] = True
-    if not me_a.get("orcid_match") and me_b.get("orcid_match"):
-        me_a["orcid_match"] = me_b["orcid_match"]
-    if not me_a.get("author_position") and me_b.get("author_position"):
-        me_a["author_position"] = me_b["author_position"]
+    for key in ("orcid_match", "author_id_match"):
+        if me_b.get(key) in (False, "mismatch", "rejected") or me_a.get(key) in (None, "not_found", "unknown"):
+            me_a[key] = me_b.get(key)
+    for key in ("topic_overlap", "coauthor_overlap", "lab_page_overlap"):
+        if me_b.get(key) is True:
+            me_a[key] = True
+    if p_type == s_type:
+        for key in ("author_position", "corresponding_author", "co_corresponding_author"):
+            if key not in me_a and key in me_b:
+                me_a[key] = me_b[key]
+    for key in ("research_stage", "lab_contribution"):
+        a, b = primary.get(key, "unknown"), secondary.get(key, "unknown")
+        if a == "unknown":
+            merged[key] = b
+        elif b not in ("unknown", a):
+            merged[key] = "cross_stage" if key == "research_stage" else "unknown"
+    if secondary.get("match_tier") == "rejected":
+        merged["match_tier"] = "rejected"
+        merged["match_rationale"] = secondary.get("match_rationale")
     merged["match_evidence"] = me_a
 
     # Merge funding acknowledgments
@@ -521,80 +511,116 @@ def _merge_candidate_pair(primary: dict[str, Any], secondary: dict[str, Any]) ->
     return merged
 
 
-def deduplicate_candidates(candidates: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
-    """Deduplicate candidates across sources by DOI, published_doi, or normalized title+year."""
-    deduped: list[dict[str, Any]] = []
-    doi_index: dict[str, int] = {}
-    title_index: dict[tuple[str, Any], int] = {}
-    merged_count = 0
+def _work_id(row):
+    published = normalize_doi(row.get("published_doi") or row.get("published"))
+    doi = published if published.startswith("10.") else normalize_doi(row.get("doi"))
+    if doi:
+        return "doi:" + doi
+    for field in ("pmid", "openalex_id"):
+        if row.get(field):
+            return field + ":" + str(row[field]).split("/")[-1].lower()
+    if row.get("source_id"):
+        return f"{row.get('source_db')}:{row.get('source_id')}"
+    return f"title:{_normalize_title_key(row.get('title', ''))}:{row.get('year')}"
 
+
+def deduplicate_candidates(candidates: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    """Keep the source rows intact. Only link different DOIs via explicit metadata."""
+    groups = {}
+    for c in candidates:
+        row = dict(c)
+        # Preserve a verified preprint -> article link across all copies of the preprint.
+        groups.setdefault(_work_id(row), []).append(row)
     for c in candidates:
         doi = normalize_doi(c.get("doi"))
-        pub_doi_raw = c.get("published_doi") or c.get("published") or ""
-        pub_doi = "" if str(pub_doi_raw).strip().upper() == "NA" else normalize_doi(str(pub_doi_raw))
-        title_key = _normalize_title_key(c.get("title", ""))
-        year = c.get("year")
+        if doi and "doi:" + doi != _work_id(c) and "doi:" + doi in groups and _work_id(c) in groups:
+            groups[_work_id(c)].extend(groups.pop("doi:" + doi))
 
-        match_idx: int | None = None
-        if doi and doi in doi_index:
-            match_idx = doi_index[doi]
-        elif pub_doi and pub_doi in doi_index:
-            match_idx = doi_index[pub_doi]
-        elif len(title_key) >= 25 and (title_key, year) in title_index:
-            match_idx = title_index[(title_key, year)]
-
-        if match_idx is not None:
-            merged = _merge_candidate_pair(deduped[match_idx], c)
-            deduped[match_idx] = merged
-            merged_count += 1
-            for d_key in (doi, pub_doi, normalize_doi(merged.get("doi")), normalize_doi(merged.get("preprint_doi"))):
-                if d_key:
-                    doi_index[d_key] = match_idx
-            if len(title_key) >= 25:
-                title_index[(title_key, year)] = match_idx
-        else:
-            idx = len(deduped)
-            deduped.append(dict(c))
-            if doi:
-                doi_index[doi] = idx
-            if pub_doi:
-                doi_index[pub_doi] = idx
-            if len(title_key) >= 25:
-                title_index[(title_key, year)] = idx
-
-    return deduped, merged_count
+    deduped = []
+    for key, group in groups.items():
+        group.sort(key=lambda r: (-_PUB_TYPE_RANK.get(r.get("publication_type"), 0),
+                                  -_SOURCE_PRECEDENCE.get(r.get("source_db"), 0),
+                                  str(r.get("source_id", "")), r.get("candidate_id", 0)))
+        merged = dict(group[0])
+        for extra in group[1:]:
+            merged = _merge_candidate_pair(merged, extra)
+        merged["work_id"] = key
+        merged["source_candidate_ids"] = [r["candidate_id"] for r in group if "candidate_id" in r]
+        deduped.append(merged)
+    return deduped, len(candidates) - len(deduped)
 
 
-def _extract_pi_surname(pi_name: str) -> str:
-    clean = (pi_name or "").strip()
-    if not clean:
-        return ""
-    if "," in clean:
-        return clean.split(",", 1)[0].strip().lower()
-    return clean.split()[-1].strip(".").lower()
+def _name_key(name):
+    if not isinstance(name, str):
+        return ()
+    if "," in name:
+        family, given = name.split(",", 1)
+        name = given + " " + family
+    return tuple(re.findall(r"[^\W_]+", name.casefold()))
 
 
-def _infer_pi_author_position(
-    authors: list[str],
-    pi_name: str,
-    match_evidence: dict[str, Any],
-) -> str:
+def _pi_indices(authors, pi_name):
+    key = _name_key(pi_name)
+    if len(key) < 2:
+        return []
+    return [i for i, name in enumerate(authors) if _name_key(name) == key]
+
+
+def _infer_pi_author_position(authors, pi_name, match_evidence):
     explicit = match_evidence.get("author_position")
-    if explicit in ("first", "last", "middle", "corresponding"):
-        return str(explicit)
-    surname = _extract_pi_surname(pi_name)
-    if not surname or not authors:
+    if explicit in ("first", "last", "middle"):
+        return explicit
+    indices = _pi_indices(authors, pi_name)
+    if len(indices) != 1 or match_evidence.get("authors_truncated"):
         return "unknown"
-    matches = [i for i, a in enumerate(authors) if surname in str(a).lower()]
-    if not matches:
-        return "unknown"
-    if len(authors) == 1:
-        return "last"
-    if matches[-1] == len(authors) - 1:
-        return "last"
-    if matches[0] == 0:
+    index = indices[0]
+    if index == 0:
         return "first"
-    return "middle"
+    return "last" if index == len(authors) - 1 else "middle"
+
+
+STAGES = {"phd", "postdoc", "previous_lab", "current_lab", "cross_stage", "unknown"}
+CONTRIBUTIONS = {"led", "co_led", "collaboration", "none", "unknown"}
+
+
+def _classify(row, lab):
+    me = row["match_evidence"]
+    name = me.get("pi_name_match")
+    identifiers = [me.get(field) for field in ("orcid_match", "author_id_match")]
+    verified = any(v in (True, "confirmed") for v in identifiers)
+    affiliation = me.get("affiliation_match")
+    supporting = me.get("coauthor_overlap") is True or me.get("lab_page_overlap") is True
+    exact = len(_pi_indices(row.get("authors", []), lab["pi_name"])) == 1
+    if any(v in (False, "rejected", "mismatch") for v in [name] + identifiers):
+        return "rejected", "rejected", "The PI identity is explicitly contradicted."
+    identity = "confirmed" if verified or (
+        exact and name != "partial" and (affiliation in ("confirmed", "likely") or supporting)
+    ) else "ambiguous"
+    if row.get("match_tier") == "rejected":
+        return identity, "rejected", row.get("match_rationale") or "Explicit exclusion retained."
+    if identity != "confirmed":
+        return identity, "ambiguous", "PI identity needs author-specific corroboration."
+    stage = row.get("research_stage", "unknown")
+    role = row.get("lab_contribution", "unknown")
+    if stage not in STAGES or role not in CONTRIBUTIONS:
+        raise ValueError(f"Invalid research_stage or lab_contribution for {row.get('candidate_id')}")
+    if stage in ("phd", "postdoc", "previous_lab") or role == "none":
+        return identity, "rejected", "PI history only. No current-group attribution."
+    start = str(lab.get("current_lab_start") or "")[:4]
+    if start.isdigit():
+        if isinstance(row.get("year"), int) and row["year"] < int(start):
+            return identity, "rejected", "Publication predates the current group."
+        preprint = str(row.get("preprint_date") or "")[:4]
+        if preprint.isdigit() and int(preprint) < int(start):
+            stage = row["research_stage"] = "cross_stage"
+    if stage == "cross_stage" and role not in ("led", "co_led", "collaboration"):
+        return identity, "ambiguous", "Cross-stage work needs current-group contribution evidence."
+    if me.get("topic_overlap") is True or me.get("lab_page_overlap") is True:
+        if affiliation == "confirmed":
+            return identity, "confirmed", "PI identity and affiliation corroborated by topic or lab listing."
+        if affiliation == "likely" or supporting or role in ("led", "co_led", "collaboration"):
+            return identity, "likely", "PI identified with supporting lab evidence. Check affiliation."
+    return identity, "ambiguous", "Authenticated author with insufficient evidence for this group."
 
 
 _STOPWORDS = {
@@ -628,8 +654,9 @@ _STOPWORDS = {
 
 
 def _tokenize_terms(text: str) -> list[str]:
-    tokens = re.findall(r"[a-z][a-z\-]{3,}", (text or "").lower())
-    return [t.strip("-") for t in tokens if len(t.strip("-")) >= 4 and t.strip("-") not in _STOPWORDS]
+    tokens = re.findall(r"[^\W_]+(?:-[^\W_]+)*", text or "")
+    return [t.casefold() for t in tokens if t.casefold() not in _STOPWORDS and
+            (len(t) >= 4 or (len(t) >= 2 and t.isupper())) and not t.isdigit()]
 
 
 def _candidate_term_weights(candidate: dict[str, Any]) -> dict[str, int]:
@@ -646,7 +673,7 @@ def _build_domain_agnostic_themes(
     site_evidence: list[dict[str, Any]],
     has_confirmed: bool,
 ) -> list[dict[str, Any]]:
-    """Group confirmed/likely publications into >=2 readable themes without domain hardcoding."""
+    """Group papers by shared terms. Never split a single topic by position or count."""
     if not confirmed_likely:
         return []
 
@@ -654,6 +681,7 @@ def _build_domain_agnostic_themes(
         ev for ev in site_evidence
         if ev.get("claim_type") == "research_direction"
         and ev.get("extraction_status") in ("extracted", "partial")
+        and ev.get("research_stage") not in {"phd", "postdoc", "previous_lab"}
         and ev.get("snippet")
     ]
     site_tokens: dict[int, set[str]] = {
@@ -661,16 +689,6 @@ def _build_domain_agnostic_themes(
         for ev in site_research
         if isinstance(ev.get("evidence_id"), int)
     }
-
-    if len(confirmed_likely) < 3:
-        return [{
-            "theme_id": 1,
-            "name": "Lab research directions",
-            "description": "Derived from confirmed and likely publications.",
-            "supporting_publications": [c.get("candidate_id") for c in confirmed_likely],
-            "supporting_site_evidence_ids": sorted(site_tokens.keys()),
-            "confidence": "high" if has_confirmed else "medium",
-        }]
 
     doc_terms: dict[int, dict[str, int]] = {}
     doc_freq: dict[str, int] = {}
@@ -692,7 +710,7 @@ def _build_domain_agnostic_themes(
         if 2 <= df < n_docs
     ]
     if not seed_candidates:
-        seed_candidates = list(doc_freq.keys())
+        seed_candidates = sorted(doc_freq, key=lambda t: (doc_freq[t], total_weight[t], t), reverse=True)[:1]
     seed_candidates.sort(key=lambda t: (doc_freq[t], total_weight[t], t), reverse=True)
 
     max_clusters = min(4, max(2, n_docs // 2))
@@ -706,40 +724,8 @@ def _build_domain_agnostic_themes(
         if len(chosen_seeds) >= max_clusters:
             break
 
-    # Guarantee at least 2 seeds when >=3 publications exist
-    if len(chosen_seeds) < 2:
-        for term in seed_candidates:
-            if term not in chosen_seeds:
-                chosen_seeds.append(term)
-            if len(chosen_seeds) >= 2:
-                break
-
-    if len(chosen_seeds) < 2:
-        # Fallback: split into 2 balanced groups by most distinctive title term
-        mid = n_docs // 2
-        groups = [confirmed_likely[:mid], confirmed_likely[mid:]]
-        themes = []
-        for idx, grp in enumerate(groups, 1):
-            cids = [c.get("candidate_id") for c in grp if isinstance(c.get("candidate_id"), int)]
-            grp_terms: dict[str, int] = {}
-            for cid in cids:
-                for t, w in doc_terms.get(cid, {}).items():
-                    grp_terms[t] = grp_terms.get(t, 0) + w
-            top_words = [t for t, _ in sorted(grp_terms.items(), key=lambda x: (-x[1], x[0]))[:3]]
-            label = ", ".join(w.replace("-", " ").title() for w in top_words[:2]) or f"Research Stream {idx}"
-            sids = sorted(
-                sid for sid, stoks in site_tokens.items()
-                if stoks & set(top_words)
-            )
-            themes.append({
-                "theme_id": idx,
-                "name": label,
-                "description": f"Publications focusing on {', '.join(top_words) if top_words else 'core lab topics'}.",
-                "supporting_publications": cids,
-                "supporting_site_evidence_ids": sids,
-                "confidence": "high" if len(cids) >= 2 and has_confirmed else "medium",
-            })
-        return themes
+    if not chosen_seeds:
+        chosen_seeds = ["Research topics pending review"]
 
     # Assign each publication to the seed cluster with best term overlap
     clusters: dict[str, list[int]] = {seed: [] for seed in chosen_seeds}
@@ -748,23 +734,16 @@ def _build_domain_agnostic_themes(
         if not isinstance(cid, int):
             continue
         weights = doc_terms.get(cid, {})
+        if not any(seed in weights for seed in chosen_seeds):
+            clusters.setdefault("Research topics pending review", []).append(cid)
+            continue
         best_seed = max(
             chosen_seeds,
             key=lambda s: (weights.get(s, 0), -len(clusters[s])),
         )
         clusters[best_seed].append(cid)
 
-    # Prune empty clusters, keeping at least 2 if possible
     non_empty = [(seed, cids) for seed, cids in clusters.items() if cids]
-    if len(non_empty) == 1 and n_docs >= 3:
-        sole_seed, sole_cids = non_empty[0]
-        split_idx = max(1, len(sole_cids) // 2)
-        second_seed = next((s for s in chosen_seeds if s != sole_seed), "Secondary")
-        non_empty = [
-            (sole_seed, sole_cids[:split_idx]),
-            (second_seed, sole_cids[split_idx:]),
-        ]
-
     themes = []
     for tid, (seed, cids) in enumerate(non_empty, 1):
         cluster_weights: dict[str, int] = {}
@@ -775,7 +754,7 @@ def _build_domain_agnostic_themes(
             t for t, _ in sorted(cluster_weights.items(), key=lambda x: (-x[1], x[0]))
             if t != seed
         ][:2]
-        name_words = [w.replace("-", " ").title() for w in top_words[:2]]
+        name_words = [w.upper() if any(ch.isdigit() for ch in w) or len(w) <= 3 else w.title() for w in top_words[:2]]
         name = " & ".join(name_words)
         keyword_set = set(top_words)
         sids = sorted(sid for sid, stoks in site_tokens.items() if stoks & keyword_set)
@@ -785,7 +764,7 @@ def _build_domain_agnostic_themes(
             "description": f"Research cluster centered on {', '.join(top_words)} across {len(cids)} curated publication(s).",
             "supporting_publications": cids,
             "supporting_site_evidence_ids": sids,
-            "confidence": "high" if len(cids) >= 2 and has_confirmed else "medium",
+            "confidence": "medium" if has_confirmed and len(cids) > 1 and seed != "Research topics pending review" else "low",
         })
     return themes
 
@@ -795,60 +774,49 @@ def build_curated_and_themes(
     evidence_rows: list[dict[str, Any]],
     input_data: dict[str, Any],
     site_evidence: list[dict[str, Any]] | None = None,
-) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     lab_id = input_data.get("lab_id", "unknown")
     pi_name = input_data.get("pi_name", "")
     tier_counts = {"confirmed": 0, "likely": 0, "ambiguous": 0, "rejected": 0}
 
-    for c in candidates:
-        me = c.get("match_evidence", {})
-        tier = "ambiguous"
-        if me.get("affiliation_match") == "confirmed" and me.get("topic_overlap"):
-            tier = "confirmed"
-        elif me.get("affiliation_match") in ("confirmed", "likely") or me.get("topic_overlap"):
-            tier = "likely"
-        elif me.get("pi_name_match") == "partial" or me.get("affiliation_match") == "unknown":
-            tier = "ambiguous"
-        c["_derived_tier"] = tier
-        c["match_tier"] = tier
-        tier_counts[tier] = tier_counts.get(tier, 0) + 1
-
     curated_pubs = []
     for c in candidates:
-        me = c.get("match_evidence", {})
-        authors = c.get("authors", [])
-        author_pos = _infer_pi_author_position(authors, pi_name, me)
-        pub_entry: dict[str, Any] = {
-            "candidate_id": c.get("candidate_id"),
-            "title": c.get("title", ""),
-            "authors": authors,
-            "year": c.get("year"),
-            "doi": c.get("doi"),
-            "venue": c.get("venue"),
-            "abstract": c.get("abstract", ""),
-            "publication_type": c.get("publication_type", "unknown"),
-            "match_tier": c.get("_derived_tier", "ambiguous"),
-            "match_rationale": _human_readable_rationale(c),
-            "source_db": c.get("source_db", "unknown"),
-            "source_url": c.get("source_url", ""),
-            "author_position": author_pos,
-            "pi_is_senior_author": author_pos in ("last", "corresponding"),
-        }
-        if c.get("funding_acknowledgments"):
-            pub_entry["funding_acknowledgments"] = c["funding_acknowledgments"]
-        if c.get("preprint_date"):
-            pub_entry["preprint_date"] = c["preprint_date"]
-        if c.get("also_seen_in"):
-            pub_entry["also_seen_in"] = c["also_seen_in"]
+        identity, tier, rationale = _classify(c, input_data)
+        if c.get("reviewed") and tier in ("confirmed", "likely"):
+            if c.get("match_tier") in ("ambiguous", "likely"):
+                tier = c["match_tier"]
+            rationale = c.get("match_rationale") or rationale
+        tier_counts[tier] += 1
+        me = c["match_evidence"]
+        pos = (_infer_pi_author_position(c.get("authors", []), pi_name, me)
+               if identity == "confirmed" else "unknown")
+        co_corresponding = me.get("co_corresponding_author", c.get("co_corresponding_author"))
+        corresponding = me.get("corresponding_author", c.get("corresponding_author"))
+        if me.get("author_position") == "corresponding" or co_corresponding is True:
+            corresponding = True
+        # Version links, method annotations, provenance and any agent review travel
+        # together with the selected record. Do not overwrite the raw observation.
+        pub_entry = dict(c)
+        pub_entry.update({
+            "author_identity": identity, "match_tier": tier, "match_rationale": rationale,
+            "research_stage": c.get("research_stage", "unknown"),
+            "lab_contribution": c.get("lab_contribution", "unknown"),
+            "author_position": pos, "corresponding_author": corresponding,
+            "co_corresponding_author": co_corresponding,
+            "pi_is_senior_author": identity == "confirmed" and (
+                corresponding is True or (pos == "last" and not me.get("alphabetical_authorship"))
+            ),
+            "abstract": "" if candidate_needs_abstract(c) else c["abstract"],
+        })
         curated_pubs.append(pub_entry)
 
     curated = {"lab_id": lab_id, "publications": curated_pubs, "tier_counts": tier_counts}
 
-    confirmed_likely = [c for c in candidates if c.get("_derived_tier") in ("confirmed", "likely")]
-    ambiguous = [c for c in candidates if c.get("_derived_tier") == "ambiguous"]
+    confirmed_likely = [c for c in curated_pubs if c["match_tier"] in ("confirmed", "likely")]
+    ambiguous = [c for c in curated_pubs if c["match_tier"] == "ambiguous"]
     peer_reviewed_count = sum(1 for c in confirmed_likely if c.get("publication_type") == "peer_reviewed")
     preprint_count = sum(1 for c in confirmed_likely if c.get("publication_type") == "preprint")
-    insufficient = tier_counts["confirmed"] == 0 and tier_counts["likely"] < 2
+    insufficient = not _tier1_sufficient(tier_counts["confirmed"], tier_counts["likely"])
 
     yearly_counts: dict[str, int] = {}
     for c in confirmed_likely:
@@ -885,196 +853,159 @@ def build_curated_and_themes(
     }
 
     publication_evidence = []
-    ev_id = 0
-    for c in candidates:
-        cid = c.get("candidate_id")
-        me = c.get("match_evidence", {})
-        if me.get("affiliation_match") in ("confirmed", "likely"):
-            ev_id += 1
-            publication_evidence.append({
-                "evidence_id": ev_id, "lab_id": lab_id, "candidate_id": cid,
-                "evidence_type": "affiliation_match",
-                "description": f"Affiliation match status: {me['affiliation_match']}",
-                "source_url": c.get("source_url", ""), "confidence": "high",
-            })
-        if me.get("topic_overlap"):
-            ev_id += 1
-            publication_evidence.append({
-                "evidence_id": ev_id, "lab_id": lab_id, "candidate_id": cid,
-                "evidence_type": "topic_overlap",
-                "description": "Topic overlaps with lab research direction.",
-                "source_url": c.get("source_url", ""), "confidence": "medium",
-            })
-        if me.get("pi_name_match") == "partial":
-            ev_id += 1
-            publication_evidence.append({
-                "evidence_id": ev_id, "lab_id": lab_id, "candidate_id": cid,
-                "evidence_type": "ambiguous_name_match",
-                "description": "Author initials match PI but full name not confirmed.",
-                "source_url": c.get("source_url", ""), "confidence": "low",
-            })
+    mapped = {origin: c["candidate_id"] for c in curated_pubs
+              for origin in c.get("source_candidate_ids", [c["candidate_id"]])}
+    for row in evidence_rows:
+        if row.get("candidate_id") not in mapped:
+            raise ValueError("Unresolved candidate in supplied evidence")
+        publication_evidence.append(dict(row, lab_id=lab_id, evidence_id=len(publication_evidence) + 1,
+                                         candidate_id=mapped[row["candidate_id"]]))
+    for c in curated_pubs:
+        publication_evidence.append({
+            "evidence_id": len(publication_evidence) + 1, "lab_id": lab_id,
+            "candidate_id": c["candidate_id"], "evidence_type": "other",
+            "description": c["match_rationale"], "source_url": c.get("source_url") or
+                ("https://doi.org/" + normalize_doi(c["doi"]) if c.get("doi") else ""),
+            "confidence": "high" if c["match_tier"] == "confirmed" else "medium" if c["match_tier"] == "likely" else "low",
+            "generated": True,
+        })
 
     return curated, theme_profile, publication_evidence
 
 
-def run(input_path: Path, output_dir: Path, fixture_dir: Path | None = None) -> None:
-    input_data = read_json(input_path, {})
-    plan = build_search_plan(input_data)
-    write_json(output_dir / "publication_search_plan.json", plan)
+def build_publication_audit(plan, raw, curated, evidence, log):
+    """One implementation serves both the baseline and subsequent audit."""
+    pubs = curated["publications"]
+    eligible = [p for p in pubs if p["match_tier"] in ("confirmed", "likely")]
+    counts = Counter(p["match_tier"] for p in pubs)
+    types = Counter(p.get("publication_type", "unknown") for p in eligible)
+    sufficient = _tier1_sufficient(counts["confirmed"], counts["likely"])
+    sources = _source_status(plan, raw, pubs, log)
+    returned = sorted(s["source"] for s in sources["sources"] if s["candidates"])
+    empty = sorted(s["source"] for s in sources["sources"] if s["outcome"] == "no_results")
+    warnings = []
+    hints = []
+    if not sufficient:
+        warnings.append("Insufficient current-group publications. Keep prior PI work separate.")
+        hints.append({"field": "sources", "suggestion": "Check identity, earlier affiliations and alternative sources."})
+    if sources["coverage"] != "complete":
+        warnings.append("Primary source coverage is incomplete. Missing results are unknown.")
+    if counts["ambiguous"]:
+        warnings.append(f"{counts['ambiguous']} unresolved publication(s) excluded.")
+    if plan.get("biomedical_relevant") and "pubmed" in empty:
+        warnings.append("PubMed search returned zero candidates.")
+    if types["unknown"]:
+        warnings.append("Some eligible papers have unknown publication type.")
+    coverage = compute_abstract_coverage(eligible)
+    if coverage["total"] and coverage["coverage_ratio"] < 0.5:
+        warnings.append("Abstract coverage for the current group is below 50%.")
+        hints.append({"field": "abstract", "suggestion": "Use open sources or document missing evidence."})
+    def ratio(n, d):
+        return round(n / d, 2) if d else 0.0
 
-    if fixture_dir is not None:
-        candidates_path = fixture_dir / "publication_candidates.jsonl"
-        if not candidates_path.exists():
-            candidates_path = fixture_dir / "publication_candidates.sample.jsonl"
-        evidence_in_path = fixture_dir / "publication_evidence.jsonl"
-        if not evidence_in_path.exists():
-            evidence_in_path = fixture_dir / "publication_evidence.sample.jsonl"
-        candidates = read_jsonl(candidates_path)
-        evidence_in = read_jsonl(evidence_in_path)
-    else:
-        candidates = []
-        evidence_in = []
-
-    site_evidence_path = input_path.parent / "lab_site_evidence.jsonl"
-    if not site_evidence_path.exists():
-        site_evidence_path = input_path.parent / "lab_site_evidence.sample.jsonl"
-    site_evidence = read_jsonl(site_evidence_path)
-
-    lab_id = input_data.get("lab_id", "unknown")
-    candidates, duplicates_merged = deduplicate_candidates(candidates)
-    for i, c in enumerate(candidates):
-        c["candidate_id"] = i + 1
-    for j, e in enumerate(evidence_in):
-        e["evidence_id"] = j + 1
-        e["lab_id"] = lab_id
-
-    write_jsonl(output_dir / "publication_candidates.jsonl", candidates)
-
-    curated, theme_profile, pub_evidence = build_curated_and_themes(
-        candidates, evidence_in, input_data, site_evidence,
-    )
-    write_json(output_dir / "publications.curated.json", curated)
-    write_jsonl(output_dir / "publication_evidence.jsonl", pub_evidence)
-
-    source_db_counts: dict[str, int] = {}
-    for c in candidates:
-        db = c.get("source_db", "unknown")
-        source_db_counts[db] = source_db_counts.get(db, 0) + 1
-
-    tier_counts = curated.get("tier_counts", {})
-    confirmed = tier_counts.get("confirmed", 0)
-    likely = tier_counts.get("likely", 0)
-    tier1_sufficient = _tier1_sufficient(confirmed, likely)
-    tier2_attempted = not tier1_sufficient
-    biomedical = input_data.get("biomedical_relevant", False)
-
-    source_status = _build_source_status(
-        source_db_counts, tier1_sufficient, tier2_attempted, biomedical,
-    )
-
-    blocking: list[str] = []
-    warnings: list[str] = []
-    repair_hints: list[dict[str, str]] = []
-    if not candidates:
-        blocking.append("No publication candidates found from any source.")
-    if confirmed == 0 and likely == 0:
-        blocking.append("No confirmed or likely publications found.")
-    ambiguous_count = tier_counts.get("ambiguous", 0)
-    if ambiguous_count > 0:
-        warnings.append(
-            f"{ambiguous_count} ambiguous publication(s) excluded from research summaries."
-        )
-    if not tier1_sufficient:
-        warnings.append(
-            "Tier 1 sources produced insufficient confirmed/likely publications. "
-            "Consider activating Tier 2 sources."
-        )
-        repair_hints.append({
-            "field": "source_tier",
-            "suggestion": "Activate Tier 2 sources (Crossref, preprint servers) to resolve ambiguous candidates.",
-        })
-
-    abstract_cov_all = compute_abstract_coverage(candidates)
-    abstract_cov_cl = compute_abstract_coverage(candidates, tiers=("confirmed", "likely"))
-    if abstract_cov_cl["coverage_ratio"] < 0.5 and abstract_cov_cl["total"] > 0:
-        warnings.append(
-            f"Abstract coverage is low: {abstract_cov_cl['with_abstract']}/{abstract_cov_cl['total']} "
-            f"confirmed/likely publications have abstracts."
-        )
-        repair_hints.append({
-            "field": "abstract",
-            "suggestion": "Enrich publication metadata: use DOI-based lookup from OpenAlex, PubMed, "
-            "Semantic Scholar, or Crossref to retrieve missing abstracts. "
-            "Do not fabricate summaries from titles alone.",
-        })
-
-    sources_returning = sorted(s for s, c in source_db_counts.items() if c > 0)
-    plan_sources = {s.get("source") for s in plan.get("search_sources", []) if isinstance(s, dict)}
-    sources_no_results = sorted(plan_sources - set(sources_returning))
-
-    bio = input_data.get("biomedical_relevant", False)
-    if bio and "pubmed" not in sources_returning:
-        warnings.append("PubMed returned 0 candidates for this biomedical lab.")
-        repair_hints.append({
-            "field": "pubmed",
-            "suggestion": "For biomedical labs, verify PubMed search terms and try PMID/DOI-based lookup "
-            "for confirmed candidates to retrieve abstracts.",
-        })
-
-    status = "fail" if blocking else ("partial" if warnings else "pass")
-    sufficient = tier1_sufficient
-
-    audit = {
-        "status": status,
-        "metrics": {
-            "total_candidates": len(candidates),
-            "confirmed": confirmed,
-            "likely": likely,
-            "ambiguous": tier_counts.get("ambiguous", 0),
-            "rejected": tier_counts.get("rejected", 0),
-            "peer_reviewed": sum(
-                1 for c in candidates if c.get("publication_type") == "peer_reviewed"
-            ),
-            "preprint": sum(
-                1 for c in candidates if c.get("publication_type") == "preprint"
-            ),
-            "unknown_type": sum(
-                1 for c in candidates if c.get("publication_type") == "unknown"
-            ),
-            "sources_used": sorted(source_db_counts.keys()),
-            "sources_returning_results": sources_returning,
-            "sources_returning_no_results": sources_no_results,
-            "provenance_complete_ratio": round(
-                sum(
-                    1 for c in candidates
-                    if c.get("source_db") and c.get("source_id")
-                    and (c.get("source_url") or c.get("doi"))
-                ) / len(candidates), 2,
-            ) if candidates else 0.0,
-            "confirmed_likely_ratio": round(
-                (confirmed + likely) / len(candidates), 2,
-            ) if candidates else 0.0,
-            "abstract_coverage_ratio": abstract_cov_all["coverage_ratio"],
-            "confirmed_likely_abstract_coverage_ratio": abstract_cov_cl["coverage_ratio"],
-            "duplicates_merged": duplicates_merged,
-            "senior_author_count": theme_profile.get("senior_author_count", 0),
-            "senior_author_ratio": theme_profile.get("senior_author_ratio", 0.0),
-            "yearly_counts": theme_profile.get("yearly_counts", {}),
-            "sufficient": sufficient,
-        },
-        "source_status": source_status,
-        "blocking_failures": blocking,
-        "warnings": warnings,
-        "repair_hints": repair_hints,
+    senior = sum(bool(p.get("pi_is_senior_author")) for p in eligible)
+    years = Counter(str(p["year"]) for p in eligible if isinstance(p.get("year"), int))
+    metrics = {
+        "total_candidates": len(pubs), "raw_candidates": len(raw),
+        "duplicates_merged": len(raw) - len(pubs),
+        **{k: counts[k] for k in ("confirmed", "likely", "ambiguous", "rejected")},
+        "peer_reviewed": types["peer_reviewed"], "preprint": types["preprint"], "unknown_type": types["unknown"],
+        "sources_used": sorted(s["source"] for s in sources["sources"] if s["activated"]),
+        "sources_returning_results": returned, "sources_returning_no_results": empty,
+        "provenance_complete_ratio": ratio(sum(bool(c.get("source_id") and c.get("source_db")
+            and (c.get("source_url") or c.get("doi"))) for c in raw), len(raw)),
+        "evidence_provenance_complete_ratio": ratio(sum(bool(e.get("source_url")) for e in evidence), len(evidence)),
+        "confirmed_likely_ratio": ratio(len(eligible), len(pubs)),
+        "abstract_coverage_ratio": compute_abstract_coverage(pubs)["coverage_ratio"],
+        "confirmed_likely_abstract_coverage_ratio": coverage["coverage_ratio"],
+        "senior_author_count": senior, "senior_author_ratio": ratio(senior, len(eligible)),
+        "yearly_counts": dict(sorted(years.items())), "sufficient": sufficient,
+    }
+    blocking = []
+    if any(p["match_tier"] in ("confirmed", "likely") and
+           (p.get("author_identity", "confirmed") != "confirmed" or
+            p.get("research_stage") in ("phd", "postdoc", "previous_lab")) for p in pubs):
+        blocking.append("Current lab output contains unresolved or historical work.")
+    return {
+        "status": "fail" if blocking else "partial" if warnings else "pass",
+        "lab_id": curated["lab_id"], "year_range": plan.get("year_range"),
+        "metrics": metrics, "source_status": sources, "blocking_failures": blocking,
+        "warnings": warnings, "repair_hints": hints,
     }
 
-    write_json(output_dir / "publication_audit.json", audit)
-    write_json(output_dir / "research_theme_profile.json", theme_profile)
 
-    print(
-        f"Wrote {len(candidates)} candidates, {len(pub_evidence)} evidence, "
-        f"audit status={audit['status']}, tier1_sufficient={tier1_sufficient}"
-    )
+def run(input_path: Path, output_dir: Path, fixture_dir: Path | None = None) -> None:
+    lab = read_json(input_path, {})
+    if not all(lab.get(k) for k in ("lab_id", "pi_name", "institution", "lab_name")):
+        raise ValueError("Missing lab identity in lab_summary_input.json")
+    plan = build_search_plan(lab)
+    source = fixture_dir or output_dir
+
+    def find(filename):
+        path = source / filename
+        if fixture_dir and source.resolve() != output_dir.resolve() and not path.exists():
+            return source / filename.replace(".jsonl", ".sample.jsonl")
+        return path
+
+    raw_path = find("publication_candidates.jsonl")
+    if not raw_path.is_file():
+        raise FileNotFoundError(f"Missing {raw_path}. Supply the observed candidate file.")
+    raw = read_jsonl(raw_path)
+    log = read_jsonl(find("publication_search_log.jsonl"))
+    site = read_jsonl(input_path.parent / "lab_site_evidence.jsonl")
+    prior = read_json(output_dir / "publications.curated.json", {})
+    evidence_in = read_jsonl(find("publication_evidence.jsonl"))
+    for row in [*raw, *site, *log, *evidence_in, prior,
+                read_json(output_dir / "lab_summary_input.json", {})]:
+        if row.get("lab_id", lab["lab_id"]) != lab["lab_id"]:
+            raise ValueError("Mismatched lab_id in publication inputs")
+    if len({r.get("candidate_id") for r in raw}) != len(raw) or any(
+        type(c.get("candidate_id")) is not int or not c.get("source_id")
+        or c.get("source_db") not in SOURCE_TIERS or not isinstance(c.get("authors"), list)
+        or not isinstance(c.get("match_evidence"), dict) or not c.get("title")
+        or "year" not in c or c.get("publication_type") not in _PUB_TYPE_RANK for c in raw
+    ):
+        raise ValueError("Each source row needs a unique integer candidate_id and complete candidate fields")
+    deduped, _ = deduplicate_candidates(raw)
+    for row in deduped:
+        if row.get("research_stage", "unknown") not in STAGES or row.get("lab_contribution", "unknown") not in CONTRIBUTIONS:
+            raise ValueError("Unsupported research stage or lab contribution")
+
+    # Manual decisions survive renumbering by work_id. Automatic rejection can
+    # be reconsidered on fresh evidence. An explicit rejection is always binding.
+    reviews = {r.get("work_id") or _work_id(r): r for r in prior.get("publications", []) if (r.get("work_id") or r.get("doi"))
+               and (r.get("reviewed") or (r.get("match_tier") == "rejected"
+                                         and r.get("baseline_tier") != "rejected"))}
+    for c in deduped:
+        old = reviews.get(c["work_id"]) or reviews.get("doi:" + normalize_doi(c.get("preprint_doi")))
+        if old and c.get("match_tier") != "rejected":
+            for key in ("match_tier", "match_rationale", "research_stage", "lab_contribution", "methods", "reviewed"):
+                if key in old:
+                    c[key] = old[key]
+            c["reviewed"] = True
+
+    supplied = [e for e in evidence_in if not e.get("generated")]
+    if source.resolve() == output_dir.resolve() and prior:
+        # Avoid carrying evidence onto a different paper if raw IDs changed.
+        old_ids = {c["candidate_id"]: c.get("work_id") or _work_id(c) for c in prior.get("publications", [])}
+        active = {c["work_id"]: c["candidate_id"] for c in deduped}
+        supplied = [dict(e, candidate_id=active[old_ids[e["candidate_id"]]]) for e in supplied
+                    if old_ids.get(e["candidate_id"]) in active]
+    curated, themes, evidence = build_curated_and_themes(deduped, supplied, lab, site)
+    for row in curated["publications"]:
+        row["baseline_tier"] = row["match_tier"]
+    audit = build_publication_audit(plan, raw, curated, evidence, log)
+
+    if raw_path.resolve() != (output_dir / "publication_candidates.jsonl").resolve():
+        write_jsonl(output_dir / "publication_candidates.jsonl", raw)
+    if source.resolve() != output_dir.resolve():
+        write_jsonl(output_dir / "publication_search_log.jsonl", log)
+    write_json(output_dir / "publication_search_plan.json", plan)
+    write_json(output_dir / "publications.curated.json", curated)
+    write_jsonl(output_dir / "publication_evidence.jsonl", evidence)
+    write_json(output_dir / "publication_audit.json", audit)
+    write_json(output_dir / "research_theme_profile.json", themes)
+    print(f"Wrote {len(deduped)} works from {len(raw)} source rows, audit status={audit['status']}")
 
 
 def main() -> int:
@@ -1091,7 +1022,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--fixtures", type=Path, default=None,
-        help="Directory with synthetic fixture files.",
+        help="Explicit candidate source directory. Defaults to --out.",
     )
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)

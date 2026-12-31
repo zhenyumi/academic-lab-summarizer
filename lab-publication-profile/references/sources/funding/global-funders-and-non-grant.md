@@ -6,8 +6,8 @@ Use this reference for **non-US/UK/EU national funders**, **private foundations*
 
 Even when a country's grant portal has no open JSON API, **three sources already in the workflow** capture historical and recent grants globally:
 
-1. **OpenAlex `grants[]`** (`references/sources/openalex.md`): Indexed directly on works with `funder_display_name` and `award_id` (covers NIH, ERC, DFG, NSFC, JSPS, CIHR, NHMRC, Wellcome, SNSF, ANR, Simons, HHMI, etc.).
-   - Tip: Querying OpenAlex works with `select=publication_year,grants` across a wider window (e.g., 10 years) reveals a PI's long-term funding consistency and whether major funders recur.
+1. **OpenAlex** records funders and awards on works. See [field mapping](../openalex.md) for how to retain publication acknowledgments without claiming grants.
+   - Tip: Querying OpenAlex works with `select=publication_year,funders,awards` across a wider window (e.g., 10 years) reveals a PI's long-term funding consistency and whether major funders recur.
 2. **PubMed `<GrantList>`** (`references/sources/pubmed.md`): XML `efetch` includes `<Agency>`, `<GrantID>`, and `<Country>`.
 3. **Crossref `funder[]`** (`references/sources/crossref.md`): Returns publisher-deposited `DOI`, `name`, and `award[]` array on DOI lookups.
 
@@ -25,7 +25,7 @@ When the PI is in one of these regions, check the corresponding public database 
 | **Canada** | **CIHR / NSERC** | CIHR Funded Decisions (`https://webapps.cihr-irsc.gc.ca/decisions/p/main.html`) and NSERC Awards (`https://www.nserc-crsng.gc.ca/ase-oro/`) |
 | **Australia** | **NHMRC & ARC** | NHMRC Outcomes (`https://www.nhmrc.gov.au/funding/data-research/outcomes`) and ARC Data Portal (`https://dataportal.arc.gov.au/NCGP/API/grants` JSON API!) |
 | **Japan** | **JSPS / KAKENHI (KAKEN)** | NII KAKEN (`https://kaken.nii.ac.jp/en/search/?kw={PI+name}`) — covers active and historical KAKENHI grants with English/Japanese titles & periods |
-| **China** | **NSFC / MOST** | OpenAlex `grants[]` + PubMed `<GrantList>` + lab website (`funding_signal`) + NSFC LetPub/BigData public lookup pages when publicly accessible |
+| **China** | **NSFC / MOST** | OpenAlex `funders[]` and `awards[]` + PubMed `<GrantList>` + lab website (`funding_signal`) + NSFC LetPub/BigData public lookup pages when publicly accessible |
 | **France** | **ANR** | ANR funded projects open dataset (`data.gouv.fr` / OpenAIRE `funder=ANR`) |
 
 *Example — Australian ARC Grants JSON API (public, no key):*
@@ -42,11 +42,11 @@ Not all well-funded labs rely on traditional project grants. Always inspect `lab
 
 | Category | `funding_type` | Examples & Why It Matters |
 |---|---|---|
-| **Intramural / Core-Funded Institutes** | `institutional_intramural` | **HHMI Investigator**, **Max Planck Director / Research Group Leader**, **Allen Institute**, **HHMI Janelia**, **Francis Crick Institute**, **RIKEN**, **NIH Intramural (DIR)**, **NIBS / CIBR / Shenzhen Bay Lab**. These labs have multi-year core institutional budgets and typically hire postdocs continuously without needing external R01s. |
-| **University Startup & Endowed Chairs** | `institutional_intramural` | Newly appointed **Assistant Professors** (e.g., started within 1–3 years) often have substantial startup packages to recruit their first 1–2 postdocs before their first R01/ERC appears in grant databases. Endowed chairs / named professorships signal stable discretionary funds. |
-| **Private Foundations & Disease Consortia** | `foundation` | **Simons Foundation (SFARI / SCGB)**, **Chan Zuckerberg Initiative (CZI)**, **Kavli**, **Brain & Behavior Research Foundation (NARSAD)**, **Michael J. Fox Foundation**, **Alzheimer's Association**, **McKnight**, **Alfred P. Sloan**, **Whitehall**, **Human Frontier Science Program (HFSP)**, **Boehringer Ingelheim Fonds**. |
-| **Industry / Pharma Collaborations & Spinouts** | `industry_partnership` | Sponsored research agreements (SRAs), biotech/pharma partnerships (e.g., Roche, Novartis, Eli Lilly, Biogen, Genentech), translational centers, or PI-founded startups supporting translational postdocs. |
-| **Fellowship-Hosting Signals** | `fellowship_support` | Explicit mentorship/hosting for competitive postdoc fellowships (**NIH F32 / K99**, **MSCA**, **EMBO**, **HFSP**, **SNSF**, **JSPS**, **BBRF**, **Life Sciences Research Foundation**) or institutional T32 training grants. |
+| **Intramural / Core-Funded Institutes** | `institutional_intramural` | Require an explicit core funding statement. |
+| **University Startup & Endowed Chairs** | `institutional_intramural` | Check for a documented startup package. A job title alone is insufficient. |
+| **Private Foundations & Disease Consortia** | `foundation` | Look for a public award record or acknowledgment. |
+| **Industry / Pharma Collaborations & Spinouts** | `industry_partnership` | Look for a documented sponsored research agreement. |
+| **Fellowship-Hosting Signals** | `fellowship_support` | Look for explicit hosting terms. A fellowship invitation does not guarantee a salary. |
 
 ## Verification Standard
 

@@ -24,7 +24,7 @@ No API key. You must include a **real email address** as a query parameter: `?em
 For each curated `confirmed`/`likely` candidate that has a DOI (prioritize the ones selected as important publications):
 
 ```bash
-curl -s "https://api.unpaywall.org/v2/10.1038/nature12373?email=you@example.com"
+curl -s "https://api.unpaywall.org/v2/10.0000/example.paper?email=you@example.com"
 ```
 
 1. Check `is_oa`. If true, take `best_oa_location.url_for_pdf` (fall back to `best_oa_location.url`) as the legal full-text source.
@@ -44,15 +44,15 @@ Do **not** use `/v2/search` — it has been unreliable (HTTP 500); discovery bel
 
 ```json
 {
-  "doi": "10.1038/nature12373",
-  "title": "Nanometre-scale thermometry in a living cell",
+  "doi": "10.0000/example.paper",
+  "title": "Synthetic example",
   "year": 2013,
   "is_oa": true,
   "oa_status": "green",
   "best_oa_location": {
-    "url": "https://dash.harvard.edu/bitstream/1/...",
-    "url_for_pdf": "https://dash.harvard.edu/bitstream/1/...pdf",
-    "url_for_landing_page": "https://dash.harvard.edu/handle/...",
+    "url": "https://example.org/bitstream/1/...",
+    "url_for_pdf": "https://example.org/bitstream/1/...pdf",
+    "url_for_landing_page": "https://example.org/handle/...",
     "host_type": "repository",
     "version": "acceptedVersion",
     "license": "cc-by"

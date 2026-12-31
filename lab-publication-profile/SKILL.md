@@ -74,8 +74,8 @@ If `lab_site_evidence.jsonl` does not contain `claim_type: "publication_ref"`, s
 2. Search Tier 1 sources sequentially: read each source's reference file in `references/sources/` before calling it, and follow the Live Retrieval rules below. Track `source_status` per source, including rate limit state.
 3. Evaluate sufficiency after each tier: ≥ 1 confirmed OR ≥ 2 likely = sufficient.
 4. If Tier 0 + Tier 1 insufficient, activate Tier 2 with `activation_reason`.
-5. If all tiers still insufficient, set `stop_reason: "all_tiers_insufficient"` and `sufficient_for_profile: false`.
-6. Do not proceed to theme synthesis when `sufficient_for_profile: false` unless explicitly marked `insufficient_evidence: true`.
+5. If all tiers still insufficient, set `stop_reason: "all_tiers_insufficient"` and `metrics.sufficient: false`.
+6. Do not proceed to theme synthesis when `metrics.sufficient: false` unless explicitly marked `insufficient_evidence: true`.
 
 ## Live Retrieval
 
@@ -110,7 +110,7 @@ All external API sources (Tier 1 and Tier 2) must respect rate limits. Lab websi
 
 1. **Inter-request delay**: Minimum 1 second between consecutive requests to the same service (configurable per source).
 2. **Exponential backoff**: On HTTP 429 (rate limit) or 503 (service unavailable), retry with exponential backoff: 2s, 4s, 8s, up to a maximum of 30 seconds per retry.
-3. **Skip after 3 failures**: After 3 consecutive failures for the same source, mark that source as `"skipped"` with `activation_reason: "rate_limited"` and proceed to the next source.
+3. **Skip after 3 failures**: After 3 consecutive failures, log the actual failure and proceed to another source.
 4. **Per-source timeout**: 60 seconds total per source. If a source cannot complete within this window, mark it `"timeout"` and proceed.
 5. **Rate limit state logging**: Record retry count, last delay, and failure reason in `source_status.sources[].rate_limit_state` for audit trail.
 
@@ -157,13 +157,15 @@ When a source is skipped due to rate limiting, `failure_reason` is set to `"rate
 | Tier | Meaning |
 |---|---|
 | `confirmed` | PI is author, affiliation matches, topic/lab overlap verified |
-| `likely` | Strong but incomplete match (e.g., PI name + topic match but affiliation unclear) |
+| `likely` | PI verified, supporting evidence of a current contribution, affiliation still uncertain |
 | `ambiguous` | Partial match; same-name ambiguity or weak overlap; must not appear in research summaries |
 | `rejected` | Not a match after review |
 
 ### Conservative Attribution
 
-When deriving match tiers, prefer `ambiguous` over `confirmed` whenever PI identity is not disambiguated by ORCID, confirmed affiliation, or coauthor overlap. Same-name PI without disambiguation cannot exceed `ambiguous`. False-confirmed is worse than false-ambiguous. See "Conservative Attribution Rules" in the contract for full guidance.
+Verify the PI separately from the current lab. Check the full name and author-specific affiliation, a persistent identifier or independent corroboration. A PI name conflict vetoes attribution. Keep author order and corresponding author evidence separate. Never infer correspondence, mentorship or project leadership from order.
+
+Preserve `research_stage`, `lab_contribution` and optional `methods` on source rows. Keep verified doctoral, postdoctoral and previous-lab work in the curated history, outside group counts. For `cross_stage`, require explicit evidence of the current group's role. Compare publication and preprint dates against `current_lab_start` when known. Never treat a later journal date as proof of current ownership. See the contract for accepted values and review rules.
 
 ## Date Handling
 
@@ -185,7 +187,7 @@ When these differ, use publication year as primary and store others as supplemen
 6. Audit PI/lab attribution and classify into match tiers → `publications.curated.json`.
 7. Write `publication_evidence.jsonl` linking publications to the lab.
 8. Produce `publication_audit.json` with matching quality metrics and source status.
-9. If `sufficient_for_profile: true`, synthesize confirmed and likely publications into `research_theme_profile.json`.
+9. If `metrics.sufficient: true`, synthesize confirmed and likely publications into `research_theme_profile.json`.
 10. If insufficient, set `insufficient_evidence: true` in theme profile and report clearly.
 
 ## Validation
@@ -219,13 +221,12 @@ python lab-publication-profile/templates/scripts/audit_publication_profile.py /t
 ### Real run: live retrieval + runner (after copying to `<run>/tools/`)
 
 1. Retrieve candidates directly from the tiered sources per the Live Retrieval rules and the source reference files in `references/sources/`. Normalize responses into the candidate schema and write them to `lab_summaries/<lab_id>/publication_candidates.jsonl` (one JSON object per line).
-2. Run the runner with the artifact directory as `--fixtures` so it consumes the real candidates and produces the deterministic curation/audit/theme baseline:
+2. Keep all source observations, including duplicates, and write `publication_search_log.jsonl` with one row per attempt. Use `success`, `no_results`, `skipped`, `rate_limited`, `timeout` or `error`. Keep an explicitly empty candidate file when no candidates were retrieved. The runner reads observations from `--out` and fails on missing inputs. Reserve `--fixtures` for a separate example run.
 
 ```bash
 python <run>/tools/run_publication_profile.py \
   --input lab_summaries/<lab_id>/lab_summary_input.json \
-  --out lab_summaries/<lab_id> \
-  --fixtures lab_summaries/<lab_id>
+  --out lab_summaries/<lab_id>
 
 python <run>/tools/audit_publication_profile.py lab_summaries/<lab_id>
 ```
@@ -266,9 +267,9 @@ When searching and curating publications, preserve the `abstract` field whenever
 
 When synthesizing `research_theme_profile.json`, produce meaningful, specific themes:
 
-- When confirmed + likely publications total **3 or more**, generate **at least 2 distinct research themes**. A single catch-all "Lab research directions" theme is only acceptable when there are fewer than 3 confirmed/likely publications.
+- Allow zero, one or more directions according to the available evidence. Do not split one topic to meet a numerical target.
 - Each theme must have:
-  - A **specific name** describing a research direction (e.g., "Platelet-mediated brain rejuvenation"), not a generic label (e.g., "Lab research directions").
+  - A **specific name** describing a research direction (e.g., "Pattern formation in model A"), not a generic label (e.g., "Lab research directions").
   - A **description** of 1-2 sentences explaining the scientific content of that research direction.
 - Themes should be derived from the **content** of the publications (topics, methods, findings), not just venue names or author lists.
 - The deterministic runner provides a keyword-based baseline grouping. **The AI agent must refine these into meaningful, specific themes** using its understanding of the publication content and lab site evidence.
@@ -278,7 +279,7 @@ When synthesizing `research_theme_profile.json`, produce meaningful, specific th
 
 The `match_rationale` field in `publications.curated.json` must be **human-readable natural language**:
 
-- **Required format**: A concise sentence explaining why this publication matches the lab. Example: "PI name confirmed as author; affiliation matches; topic overlaps with lab's exercise-neurogenesis research."
+- **Required format**: A concise sentence explaining why this publication matches the lab. Example: "PI name confirmed as author; affiliation matches; topic overlaps with lab's model A research."
 - **Prohibited**: Raw Python dict strings like `Derived from match_evidence: {'pi_name_match': 'confirmed', ...}`.
 - The rationale should combine all available match evidence (PI name match, affiliation match, topic overlap) into a readable explanation.
 - The deterministic runner generates a baseline rationale from `match_evidence` fields. The AI agent should refine it with contextual understanding.

@@ -23,7 +23,7 @@ None required. Fully public. No documented rate limits — still respect the rep
 1. **Confirm a known preprint by DOI**:
 
 ```bash
-curl -s "https://api.biorxiv.org/details/medrxiv/10.1101/2021.04.29.21256344/na/json"
+curl -s "https://api.biorxiv.org/details/medrxiv/10.0000/example.preprint/na/json"
 ```
 
 Use `author_corresponding` and `author_corresponding_institution` as affiliation evidence; `published` links to the journal version (or `"NA"`).
@@ -39,7 +39,7 @@ Narrow window (`Nd` days or a 1–3 day `YYYY-MM-DD/YYYY-MM-DD` span), filter re
 3. **Published-version link**:
 
 ```
-GET /pubs/medrxiv/10.1101/2021.04.29.21256344/na
+GET /pubs/medrxiv/10.0000/example.preprint/na
 ```
 
 ## Key Endpoints
@@ -62,11 +62,11 @@ Identical schema to bioRxiv (`server: "medRxiv"`):
     "authors": "Surname, A.; Surname, B.",
     "author_corresponding": "Full Name",
     "author_corresponding_institution": "Institution",
-    "doi": "10.1101/2021.04.29.21256344",
+    "doi": "10.0000/example.preprint",
     "date": "2021-05-03",
     "category": "epidemiology",
     "abstract": "Full abstract text...",
-    "published": "10.1371/journal.pone.0256482",
+    "published": "10.0000/example.paper",
     "server": "medRxiv"
   }]
 }
@@ -77,7 +77,7 @@ Identical schema to bioRxiv (`server: "medRxiv"`):
 | `publication_candidates.jsonl` field | medRxiv source |
 |---|---|
 | `source_db` | `"medrxiv"` |
-| `source_id` | Preprint DOI, e.g. `10.1101/2021.04.29.21256344` |
+| `source_id` | Preprint DOI, e.g. `10.0000/example.preprint` |
 | `source_url` | `https://www.medrxiv.org/content/{doi}` |
 | `doi` | `doi` |
 | `title` | `title` |

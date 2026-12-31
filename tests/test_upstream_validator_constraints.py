@@ -26,7 +26,7 @@ class TestUpstreamValidatorConstraints(unittest.TestCase):
             {
                 "evidence_id": 1,
                 "lab_id": "lab-1",
-                "source_url": "https://example.edu/lab",
+                "source_url": "https://example.org/lab",
                 "snippet": "Jane Doe is the PI.",
                 "claim_type": "pi_info",
                 "evidence_quality": "profile_snippet",

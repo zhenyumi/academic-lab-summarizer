@@ -1,7 +1,7 @@
 ﻿{
-  "lab_url": "https://example.edu/doe-lab",
-  "allowed_domains": ["example.edu"],
-  "entry_urls": ["https://example.edu/doe-lab"],
+  "lab_url": "https://example.org/doe-lab",
+  "allowed_domains": ["example.org"],
+  "entry_urls": ["https://example.org/doe-lab"],
   "crawl_limits": {
     "max_pages": 30,
     "max_depth": 2,

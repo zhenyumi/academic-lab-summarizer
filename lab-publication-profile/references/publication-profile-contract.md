@@ -13,10 +13,10 @@ Lab identity fields and optional `lab_site_evidence.jsonl` from `lab-site-eviden
 ```json
 {
   "lab_id": "example-lab-001",
-  "lab_name": "Doe Neural Development Lab",
+  "lab_name": "Doe Example Lab",
   "pi_name": "Jane Doe",
   "institution": "Example University",
-  "lab_url": "https://example.edu/doe-lab",
+  "lab_url": "https://example.org/doe-lab",
   "input_mode": "from_lab_url",
   "biomedical_relevant": true,
   "previous_run_artifacts": {
@@ -37,7 +37,7 @@ Optional:
 
 ```json
 {
-  "lab_name": "Doe Neural Development Lab",
+  "lab_name": "Doe Example Lab",
   "pi_name": "Jane Doe",
   "institution": "Example University",
   "lab_type": "biomedical",
@@ -105,14 +105,14 @@ One JSON object per line:
 ```json
 {
   "candidate_id": 1,
-  "title": "Neural crest migration patterns in zebrafish",
-  "authors": ["Jane Doe", "John Smith"],
+  "title": "Synthetic patterns in model A",
+  "authors": ["Jane Doe", "A. Example"],
   "year": 2024,
-  "doi": "10.1234/example.2024.001",
+  "doi": "10.0000/example.paper",
   "source_db": "openalex",
-  "source_id": "W1234567890",
-  "source_url": "https://openalex.org/works/W1234567890",
-  "venue": "Developmental Biology",
+  "source_id": "W_EXAMPLE",
+  "source_url": "https://example.org/works/W_EXAMPLE",
+  "venue": "Example Journal",
   "publication_type": "peer_reviewed",
   "match_evidence": {
     "pi_name_match": true,
@@ -143,7 +143,7 @@ One JSON object per line:
 - `abstract`: Abstract or summary text from the source database when available.
 - `match_tier`: Derived match tier (`confirmed`, `likely`, `ambiguous`, `rejected`) set during curation.
 - `online_date`, `preprint_date`, `metadata_date`: Supplementary dates when available.
-- `funding_acknowledgments`: Array of funder objects/strings (e.g., `{"funder": "NINDS", "award_id": "R01NS..."}`) extracted from OpenAlex `grants[]`, PubMed `<GrantList>`, or Crossref `funder[]`.
+- `funding_acknowledgments`: Array of funder objects/strings (e.g., `{"funder": "Example Funder", "award_id": "EXAMPLE_AWARD"}`) extracted from OpenAlex `funders[]` and `awards[]`, PubMed `<GrantList>`, or Crossref `funder[]`.
 - `published_doi`: Journal DOI when a preprint candidate already has a published version, used during cross-source deduplication.
 
 ## Output: `publications.curated.json`
@@ -154,19 +154,19 @@ One JSON object per line:
   "publications": [
     {
       "candidate_id": 1,
-      "title": "Neural crest migration patterns in zebrafish",
-      "authors": ["Jane Doe", "John Smith"],
+      "title": "Synthetic patterns in model A",
+      "authors": ["Jane Doe", "A. Example"],
       "year": 2024,
-      "doi": "10.1234/example.2024.001",
-      "venue": "Developmental Biology",
+      "doi": "10.0000/example.paper",
+      "venue": "Example Journal",
       "match_tier": "confirmed",
       "match_rationale": "PI is author, affiliation confirmed, topic matches lab site research direction.",
       "source_db": "openalex"
     },
     {
       "candidate_id": 5,
-      "title": "CRISPR screening in model organisms",
-      "authors": ["J. Doe", "Alice Brown"],
+      "title": "Screening in synthetic models",
+      "authors": ["J. Doe", "B. Example"],
       "year": 2023,
       "match_tier": "ambiguous",
       "match_rationale": "Author initials match PI but full name not confirmed; no affiliation data.",
@@ -191,23 +191,15 @@ One JSON object per line:
 
 ### Match Tier Rules
 
-- `confirmed`: PI is author + affiliation matches + topic/lab overlap verified.
-- `likely`: Strong but incomplete match.
-- `ambiguous`: Partial match with same-name ambiguity or weak overlap. Must not appear in research summaries.
-- `rejected`: Not a match after review.
+`author_identity` records the personal attribution (`confirmed`, `ambiguous`, `rejected`). Only `match_tier` values `confirmed` and `likely` contribute to group totals. Use `ambiguous` for unresolved cases and `rejected` for exclusions, including verified PI history outside this lab. Preserve the evidence and decision text in both cases.
 
 ### Conservative Attribution Rules
 
-Live retrieval and match-tier refinement must follow these rules when deriving match tiers. The template runner uses a simplified tier logic — these rules document the conservative principles the agent must apply when curating candidates and refining match tiers.
-
-1. **False-confirmed is worse than false-ambiguous.** When in doubt, prefer `ambiguous` over `confirmed`. It is better to miss a real publication than to falsely attribute someone else's paper to the lab.
-2. **Same-name PI without disambiguation cannot exceed `ambiguous`.** If the PI name matches but there is no ORCID, no confirmed affiliation, and no coauthor overlap to disambiguate, the match tier must not exceed `ambiguous`.
-3. **Author position raises confidence.** First-author, last-author, or corresponding-author position increases confidence in a match. Middle-author-only position lowers it.
-4. **PI institution change.** If the PI recently moved institutions, check both old and new affiliations. If neither matches the lab's institution, default to `ambiguous`.
-5. **Multi-center collaborations.** If the PI is one of many authors and affiliation is not the lab's institution, default to `ambiguous`.
-6. **Coauthor and lab-page cross-check.** Presence of known lab members as co-authors, or appearance of the publication on the lab website's publications page, strengthens a match toward `confirmed`.
-
-For dedup identity-key ordering, see "Dedup Key Precedence" in the Live Source Retrieval section.
+1. Check PI identity first. An explicit `false`, `mismatch` or `rejected` on `pi_name_match`, `orcid_match` or `author_id_match` vetoes attribution, even on another row for the same work. Use `not_found` for missing identifiers. Confirm the identity by verified ID or a unique full-name match with author-specific affiliation, coauthor or lab-list corroboration. Names, initials, author order and topic alone are insufficient.
+2. Record `author_position` independently of `corresponding_author` and `co_corresponding_author`. Mark `alphabetical_authorship` or `authors_truncated` in `match_evidence` where applicable. A last-author flag is only a descriptive proxy. Do not assume mentorship or method ownership.
+3. Check dated affiliations after a move. Set `research_stage` to `phd`, `postdoc`, `previous_lab`, `current_lab`, `cross_stage` or `unknown`. Set `lab_contribution` to `led`, `co_led`, `collaboration`, `none` or `unknown`. Keep source URLs and optional `methods` arrays with each paper. Downstream verification is still required for method ownership.
+4. Exclude historical stages, work predating `current_lab_start` and explicit non-contributions. For `cross_stage` require an affirmative current role. A preprint predating the group that later appeared in a journal triggers this check. A confirmed affiliation with supporting topic or lab listing can establish a current match. Incomplete but corroborated lab attribution can be `likely`. Unresolved evidence stays `ambiguous`.
+5. Record manual exclusions with `match_tier: "rejected"` and `match_rationale`. Set `reviewed: true` for curated edits to stage, role, methods or conservative downgrades. Reruns join decisions by `work_id`, independently of row order. Change the underlying evidence to resolve a contradiction.
 
 ### Optional Match Evidence Fields
 
@@ -216,11 +208,11 @@ The `match_evidence` object on each candidate may include the following OPTIONAL
 | Field | Type | Values | Purpose |
 |---|---|---|---|
 | `orcid_match` | string or null | `"confirmed"`, `"not_found"`, `null` | Whether PI's ORCID was matched to the paper's author list |
-| `author_position` | string or null | `"first"`, `"last"`, `"corresponding"`, `"middle"`, `null` | PI's position in the author list |
+| `author_position` | string or null | `"first"`, `"last"`, `"middle"#, `null` | PI's position in the author list |
 | `corresponding_author` | boolean or null | `true`, `false`, `null` | Whether PI is the corresponding author |
 | `coauthor_overlap` | boolean or null | `true`, `false`, `null` | Whether known lab members appear as co-authors |
 | `lab_page_overlap` | boolean or null | `true`, `false`, `null` | Whether the publication appears on the lab website's publications page |
-| `affiliation_history` | array of strings or null | e.g. `["MIT", "Stanford"]`, `null` | Known PI affiliations (current + recent past) |
+| `affiliation_history` | array of strings or null | e.g. `["Example University", "Example Institute"]`, `null` | Known PI affiliations (current + recent past) |
 
 The contract example already shows `coauthor_overlap` and `lab_page_overlap`. The remaining fields (`orcid_match`, `author_position`, `corresponding_author`, `affiliation_history`) are new optional additions documented here for live retrieval.
 
@@ -235,7 +227,7 @@ One JSON object per line linking publications to the lab:
   "candidate_id": 1,
   "evidence_type": "affiliation_match",
   "description": "Author affiliation listed as Example University, Department of Biology.",
-  "source_url": "https://openalex.org/works/W1234567890",
+  "source_url": "https://example.org/works/W_EXAMPLE",
   "confidence": "high"
 }
 ```
@@ -303,8 +295,8 @@ One JSON object per line linking publications to the lab:
   "research_themes": [
     {
       "theme_id": 1,
-      "name": "Neural crest cell migration",
-      "description": "Mechanisms of neural crest cell migration in vertebrate development.",
+      "name": "Pattern formation in model A",
+      "description": "The synthetic study describes pattern formation in model A.",
       "supporting_publications": [1, 3],
       "supporting_site_evidence_ids": [1, 2],
       "confidence": "high"
@@ -324,7 +316,7 @@ One JSON object per line linking publications to the lab:
 - `lab_id`, `research_themes`, counts with peer-reviewed/preprint/ambiguous separation.
 - Each theme: `theme_id`, `name`, `description`, `supporting_publications` (candidate IDs), `confidence`.
 - `ambiguous_excluded_count` and `ambiguous_publications_excluded`: list of candidate IDs excluded from themes.
-- `insufficient_evidence`: boolean; true when no confirmed or likely publications were found.
+- `insufficient_evidence`: boolean; true below one confirmed or two likely current-lab papers. Zero eligible papers is valid for a new group.
 
 ## Tiered Source Search Policy
 
@@ -367,8 +359,8 @@ If `lab_site_evidence.jsonl` does not contain `claim_type: "publication_ref"`, s
 2. Search Tier 1 sources sequentially. Track `source_status` per source, including rate limit state.
 3. Evaluate sufficiency after each tier: ≥ 1 confirmed publication OR ≥ 2 likely publications = sufficient.
 4. If Tier 0 + Tier 1 is insufficient, activate Tier 2 sources with `activation_reason`.
-5. If all tiers are still insufficient, set `stop_reason: "all_tiers_insufficient"` and `sufficient_for_profile: false`.
-6. Agents must not proceed to theme synthesis when `sufficient_for_profile: false` unless explicitly marked `insufficient_evidence: true` in `research_theme_profile.json`.
+5. If all tiers are still insufficient, set `stop_reason: "all_tiers_insufficient"` and `metrics.sufficient: false`.
+6. Agents must not proceed to theme synthesis when `metrics.sufficient: false` unless explicitly marked `insufficient_evidence: true` in `research_theme_profile.json`.
 
 ### Stop Reason Values
 
@@ -399,7 +391,7 @@ All external API sources (Tier 1 and Tier 2) must respect rate limits. Lab websi
 
 1. **Inter-request delay**: Minimum 1 second between consecutive requests to the same service (configurable per source).
 2. **Exponential backoff**: On HTTP 429 (rate limit) or 503 (service unavailable), retry with exponential backoff: 2s, 4s, 8s, up to a maximum of 30 seconds per retry.
-3. **Skip after 3 failures**: After 3 consecutive failures for the same source, mark that source as `"skipped"` with `activation_reason: "rate_limited"` and proceed to the next source.
+3. **Skip after 3 failures**: After 3 consecutive failures, log the actual failure and proceed to another source.
 4. **Per-source timeout**: 60 seconds total per source. If a source cannot complete within this window, mark it `"timeout"` and proceed.
 5. **Rate limit state logging**: Record retry count, last delay, and failure reason in `source_status.sources[].rate_limit_state` for audit trail.
 
@@ -455,27 +447,17 @@ Unpaywall (`references/sources/unpaywall.md`) is an **enrichment lookup, not a d
 
 ### Dedup Key Precedence
 
-When the same publication is found by multiple sources, deduplicate using the following key precedence (highest priority first). Live retrieval and curation must apply this precedence — it does not add new required schema fields.
-
-1. **DOI** — Canonical, cross-source identifier. Normalize to lowercase with `https://doi.org/` prefix stripped. Two candidates with the same normalized DOI are the same publication.
-2. **PMID** — PubMed-unique. Two candidates with the same PMID are the same publication.
-3. **OpenAlex ID** — OpenAlex-unique. Two candidates with the same OpenAlex ID are the same publication.
-4. **Normalized title + year** — Fallback when no DOI/PMID/OpenAlex ID is available. Normalize title: lowercase, collapse whitespace, strip punctuation. If normalized title and year match, treat as the same publication.
-
-When merging duplicates, prefer the candidate with richer metadata (abstract present, more complete author list, more authoritative source). The source priority order for metadata preference is: lab website (Tier 0) > OpenAlex > Semantic Scholar > PubMed > Crossref > preprint servers.
+Keep raw observations unchanged in `publication_candidates.jsonl`. Use a distinct integer `candidate_id` per source row. The runner selects a stable `work_id` by normalized publication DOI, PMID, OpenAlex ID or source namespace and ID. A preprint with verified `published_doi` (or `published` DOI) links to the journal record even across years and title changes. Different DOIs with similar titles need an explicit link. Keep the journal record for counting, with `preprint_doi`, `preprint_date`, `also_seen_in` and `source_candidate_ids` when available. Keep version-specific abstracts and methods separate. Do not reuse a title as an abstract.
 
 ### Failure Classification
 
-Live retrieval must classify source failures using the values below. Each value maps directly into the existing `source_status.sources[]` and `rate_limit_state` structures already documented in this contract.
+Write `publication_search_log.jsonl` next to the raw candidates. Log one row for each attempt, including redacted query, access date, source limits and activation reason. Never log credentials or contact parameters. The last entry records the final outcome per source. Keep an empty candidate file for a completed run with no candidates.
 
-| Failure Value | Meaning | Maps To |
-|---|---|---|
-| `no_results` | Source returned zero candidates for the query | `source_status.sources[].outcome: "no_results"` |
-| `rate_limited` | HTTP 429 received; retry exhausted (3 attempts) | `rate_limit_state.failure_reason: "rate_limited"`; `source_status.sources[].outcome: "skipped"` |
-| `timeout` | Source exceeded 60-second per-source window | `rate_limit_state.failure_reason: "timeout"`; `source_status.sources[].outcome: "skipped"` |
-| `error` | Unexpected HTTP error or connection failure | `rate_limit_state.failure_reason: "error"`; `source_status.sources[].outcome: "skipped"` |
+```json
+{"source":"openalex","outcome":"timeout","activation_reason":"primary","accessed":"2030-01-01","rate_limit_state":{"request_count":2,"retry_count":1,"last_delay_seconds":2,"failure_reason":"timeout"}}
+```
 
-Every source attempt must record `rate_limit_state.request_count`, `rate_limit_state.retry_count`, and `rate_limit_state.last_delay_seconds`, even when the source succeeds. The `failure_reason` field is `null` on success.
+Accepted outcomes are `success`, `no_results`, `skipped`, `rate_limited`, `timeout` and `error`. Use `no_results` only after a completed empty search. A source without observations or a log entry remains `not_activated`. Raw rows determine per-source result counts before deduplication. `source_status.coverage` is `complete` when every required primary search returned records or a verified empty result, `partial` for incomplete coverage with some observed results and `unverified` otherwise. `metrics.sufficient` is independent of coverage. Incomplete coverage or insufficient publications produces a partial audit. Use `as_of` (ISO date) for the default six calendar years, or specify `year_range` explicitly. `current_lab_start` accepts a year or ISO date. Comparisons use calendar years.
 
 ### PubMed Required Rule
 

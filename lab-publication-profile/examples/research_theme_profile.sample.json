@@ -3,25 +3,42 @@
   "research_themes": [
     {
       "theme_id": 1,
-      "name": "Neural crest cell migration",
-      "description": "Mechanisms of neural crest cell migration in vertebrate development using zebrafish models.",
-      "supporting_publications": [1, 5],
-      "supporting_site_evidence_ids": [1],
-      "confidence": "high"
+      "name": "Synthetic & Comparison",
+      "description": "Research cluster centered on synthetic, comparison across 4 curated publication(s).",
+      "supporting_publications": [
+        1,
+        2,
+        3,
+        7
+      ],
+      "supporting_site_evidence_ids": [],
+      "confidence": "medium"
     },
     {
       "theme_id": 2,
-      "name": "Neural tube development",
-      "description": "Live imaging and analysis of neural tube closure and formation.",
-      "supporting_publications": [2],
+      "name": "Research Topics Pending Review & Example",
+      "description": "Research cluster centered on Research topics pending review, example, simulations across 2 curated publication(s).",
+      "supporting_publications": [
+        5,
+        6
+      ],
       "supporting_site_evidence_ids": [],
-      "confidence": "high"
+      "confidence": "low"
     }
   ],
-  "peer_reviewed_publication_count": 3,
+  "peer_reviewed_publication_count": 5,
   "preprint_count": 1,
   "ambiguous_excluded_count": 1,
-  "ambiguous_publications_excluded": [4],
+  "ambiguous_publications_excluded": [
+    4
+  ],
   "insufficient_evidence": false,
-  "notes": "Research themes are derived from confirmed and likely publications only. Candidate 4 is ambiguous (partial name match, no affiliation data) and excluded."
+  "yearly_counts": {
+    "2022": 1,
+    "2023": 2,
+    "2024": 3
+  },
+  "senior_author_count": 2,
+  "senior_author_ratio": 0.33,
+  "notes": "Research themes are derived from confirmed and likely publications only."
 }

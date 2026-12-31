@@ -109,7 +109,7 @@ def main() -> int:
         reports_dir = index_builder.build(workspace)
         require(reports_dir / "index.html")
         index_text = (reports_dir / "index.html").read_text(encoding="utf-8")
-        if "Doe Neural Development Lab" not in index_text:
+        if "Doe Example Lab" not in index_text:
             raise AssertionError("Report index did not include generated lab summary report")
 
     print("VALID: lab summary report output smoke test")

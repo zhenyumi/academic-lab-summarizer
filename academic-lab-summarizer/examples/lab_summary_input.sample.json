@@ -1,8 +1,8 @@
 ﻿{
   "lab_id": "example-lab-001",
-  "lab_name": "Doe Neural Development Lab",
+  "lab_name": "Doe Example Lab",
   "pi_name": "Jane Doe",
   "institution": "Example University",
-  "lab_url": "https://example.edu/doe-lab",
+  "lab_url": "https://example.org/doe-lab",
   "input_mode": "from_lab_url"
 }

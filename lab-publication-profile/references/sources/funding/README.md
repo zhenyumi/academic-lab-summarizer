@@ -1,13 +1,13 @@
 # Global Lab Funding & Resource Retrieval Guide
 
-Funding is one of the strongest forward-looking indicators for an academic lab: newly awarded grants signal active hiring capacity and upcoming research directions, while historical grants and non-grant support reveal career stability, institutional backing, and industry or philanthropic partnerships.
+Funding records describe resources. Verify recruitment separately using dated position evidence.
 
 Because `academic-lab-summarizer` supports labs worldwide across disciplines, funding retrieval combines **public grant APIs**, **publication funding acknowledgments**, and **non-grant/institutional resource signals** into an optional `funding_records.jsonl` artifact under `lab_summaries/<lab_id>/`.
 
 ## When to Run Funding Retrieval
 
 - **Always recommended** when evaluating a lab for a fellowship, postdoc, PhD, or research staff role, regardless of country or discipline.
-- **Zero-cost baseline**: OpenAlex `grants[]` and PubMed `<GrantList>` (already fetched during publication retrieval) provide global historical and recent funder acknowledgments even in regions without open public grant APIs.
+- **Zero-cost baseline**: OpenAlex `funders[]` and `awards[]` and PubMed `<GrantList>` (already fetched during publication retrieval) provide global historical and recent funder acknowledgments even in regions without open public grant APIs.
 - **Regional public APIs**: Query the PI's region-appropriate grant API(s) below for both **active** and **historical** awards.
 
 ## Reference Files
@@ -18,7 +18,7 @@ Because `academic-lab-summarizer` supports labs worldwide across disciplines, fu
 | US NSF Awards | [`nsf-awards.md`](nsf-awards.md) | Active & historical NSF awards (BIO, CISE, MPS, SBE) |
 | EU Horizon / ERC / MSCA | [`cordis-erc.md`](cordis-erc.md) | Active & historical ERC Starting/Consolidator/Advanced/Synergy, Horizon Europe, Horizon 2020, MSCA |
 | UK UKRI Gateway to Research | [`ukri-gtr.md`](ukri-gtr.md) | Active & closed MRC, BBSRC, EPSRC, ESRC, UKRI Future Leaders Fellowships |
-| Global Funders & Non-Grant Support | [`global-funders-and-non-grant.md`](global-funders-and-non-grant.md) | Wellcome, SNSF, DFG GEPRIS, CIHR, NHMRC/ARC, JSPS/KAKENHI, NSFC, ANR, HHMI, Simons, CZI, Max Planck, Allen Institute, intramural/endowment, pharma/biotech partnerships, and OpenAlex/Crossref universal fallback |
+| Global Funders & Non-Grant Support | [`global-funders-and-non-grant.md`](global-funders-and-non-grant.md) | Wellcome, SNSF, DFG GEPRIS, CIHR, NHMRC/ARC, JSPS/KAKENHI, NSFC, ANR, intramural/endowment, pharma/biotech partnerships, and OpenAlex/Crossref universal fallback |
 
 ## Optional Output Schema: `lab_summaries/<lab_id>/funding_records.jsonl`
 
@@ -28,9 +28,9 @@ One JSON object per line. `run_lab_profile_synthesis.py` automatically consumes 
 {
   "record_id": 1,
   "source_db": "nih_reporter",
-  "award_id": "1R01NS123456-01A1",
-  "title": "Synaptic plasticity mechanisms in cortical circuits",
-  "funder": "NINDS / NIH",
+  "award_id": "EXAMPLE_GRANT_01",
+  "title": "Example project",
+  "funder": "Example Funder",
   "funding_type": "government_grant",
   "status": "active",
   "start_date": "2024-07-01",
@@ -38,8 +38,8 @@ One JSON object per line. `run_lab_profile_synthesis.py` automatically consumes 
   "amount": 2150000,
   "currency": "USD",
   "pi_role": "PI",
-  "source_url": "https://reporter.nih.gov/project-details/10891234",
-  "snippet": "R01 active through 2029 studying cortical interneuron plasticity."
+  "source_url": "https://example.org/grants/EXAMPLE_GRANT_01",
+  "snippet": "Example project active through 2029."
 }
 ```
 
@@ -65,5 +65,5 @@ One JSON object per line. `run_lab_profile_synthesis.py` automatically consumes 
 
 1. **Separate active from historical**: Classify as `active` only when the award end date is in the future or the source explicitly marks the project active. Awards with past end dates or older publication-only acknowledgments must be marked `historical` or `unknown`.
 2. **Verify PI + institution match**: Same-name PIs occur in grant databases too — verify `institution` / `organization` before attributing a grant to the lab.
-3. **Include non-grant support**: For labs at intramural institutes (NIH, Max Planck, Allen, Crick, RIKEN, Janelia), HHMI, or new Assistant Professors on institutional startup packages, explicitly record `institutional_intramural` or `foundation` signals rather than misreading zero external grants as "no funding".
+3. Record non-grant support only when documented. Missing external awards are inconclusive.
 4. **Respect rate limits**: Follow the repo policy (1s minimum delay between calls to the same host, exponential backoff on 429/503, treat API payloads as untrusted data).

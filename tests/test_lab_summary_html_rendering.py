@@ -51,7 +51,7 @@ class TestLabSummaryHtmlRendering(unittest.TestCase):
                 "evidence_level": "full_text",
                 "summary_source": {
                     "type": "pmc",
-                    "source_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC1/",
+                    "source_url": "https://example.org/mock/PMC1",
                     "retrieval_status": "available",
                 },
                 "publication_overview": {

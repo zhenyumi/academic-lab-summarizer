@@ -21,7 +21,7 @@ None required. Fully public. No documented rate limits â€” still respect the rep
 1. **Confirm a known preprint by DOI** (candidates discovered via Semantic Scholar/OpenAlex or the lab website):
 
 ```bash
-curl -s "https://api.biorxiv.org/details/biorxiv/10.1101/2024.01.16.575895/na/json"
+curl -s "https://api.biorxiv.org/details/biorxiv/10.0000/example.preprint/na/json"
 ```
 
 Use `author_corresponding` and `author_corresponding_institution` as affiliation evidence; `published` links to the journal version (or `"NA"`).
@@ -37,7 +37,7 @@ Browse a narrow window (last N days via `Nd`, or `YYYY-MM-DD/YYYY-MM-DD` with 1â
 3. **Published-version link** for a preprint DOI:
 
 ```
-GET /pubs/biorxiv/10.1101/2024.01.16.575895/na
+GET /pubs/biorxiv/10.0000/example.preprint/na
 ```
 
 ## Key Endpoints
@@ -58,12 +58,12 @@ GET /pubs/biorxiv/10.1101/2024.01.16.575895/na
     "authors": "Surname, A.; Surname, B.",
     "author_corresponding": "Full Name",
     "author_corresponding_institution": "Institution",
-    "doi": "10.1101/2024.01.16.575895",
+    "doi": "10.0000/example.preprint",
     "date": "2024-01-20",
     "version": "1",
     "category": "neuroscience",
     "abstract": "Full abstract text...",
-    "published": "10.1158/2159-8290.CD-24-0187",
+    "published": "10.0000/example.paper",
     "server": "bioRxiv"
   }]
 }
@@ -74,7 +74,7 @@ GET /pubs/biorxiv/10.1101/2024.01.16.575895/na
 | `publication_candidates.jsonl` field | bioRxiv source |
 |---|---|
 | `source_db` | `"biorxiv"` |
-| `source_id` | Preprint DOI, e.g. `10.1101/2024.01.16.575895` |
+| `source_id` | Preprint DOI, e.g. `10.0000/example.preprint` |
 | `source_url` | `https://www.biorxiv.org/content/{doi}` |
 | `doi` | `doi` |
 | `title` | `title` |

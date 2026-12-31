@@ -27,7 +27,7 @@ class TestLabSummarySectionConstraints(unittest.TestCase):
             "lab_name": "Example Lab",
             "pi_name": "Jane Doe",
             "institution": "Example University",
-            "lab_url": "https://example.edu/lab",
+            "lab_url": "https://example.org/lab",
             "research_themes": [
                 {"theme": "Neural circuits", "description": "Circuit mechanisms.", "confidence": "high", "evidence_refs": ["pub:1"]}
             ],

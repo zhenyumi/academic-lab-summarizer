@@ -3,83 +3,275 @@
   "publications": [
     {
       "candidate_id": 1,
-      "title": "Neural crest migration patterns in zebrafish",
-      "authors": ["Jane Doe", "John Smith", "Alice Wang", "Bob Lee", "Carol Chen"],
+      "title": "Synthetic patterns in model A",
+      "authors": [
+        "Jane Doe",
+        "B. Example",
+        "C. Example",
+        "D. Example",
+        "E. Example"
+      ],
       "year": 2024,
-      "doi": "10.1234/example.2024.1",
-      "venue": "Developmental Biology",
+      "doi": "10.0000/example.1",
+      "source_db": "openalex",
+      "source_id": "EXAMPLE_1",
+      "source_url": "https://example.org/papers/1",
+      "venue": "Example Journal",
+      "publication_type": "peer_reviewed",
+      "match_evidence": {
+        "pi_name_match": true,
+        "affiliation_match": "confirmed",
+        "topic_overlap": true,
+        "coauthor_overlap": false,
+        "lab_page_overlap": false
+      },
+      "work_id": "doi:10.0000/example.1",
+      "source_candidate_ids": [
+        1
+      ],
+      "author_identity": "confirmed",
       "match_tier": "confirmed",
-      "match_rationale": "PI is first author; affiliation confirmed via author page; topic overlaps with lab site research direction.",
-      "source_db": "openalex"
+      "match_rationale": "PI identity and affiliation corroborated by topic or lab listing.",
+      "research_stage": "unknown",
+      "lab_contribution": "unknown",
+      "author_position": "first",
+      "corresponding_author": null,
+      "co_corresponding_author": null,
+      "pi_is_senior_author": false,
+      "abstract": "",
+      "baseline_tier": "confirmed"
     },
     {
       "candidate_id": 2,
-      "title": "Live imaging of neural tube closure in vertebrate embryos",
-      "authors": ["Alice Wang", "Bob Lee", "Jane Doe"],
+      "title": "Synthetic patterns in model B",
+      "authors": [
+        "A. Example",
+        "B. Example",
+        "Jane Doe"
+      ],
       "year": 2023,
-      "doi": "10.1234/example.2023.2",
-      "venue": "Nature Communications",
+      "doi": "10.0000/example.2",
+      "source_db": "pubmed",
+      "source_id": "EXAMPLE_2",
+      "source_url": "https://example.org/papers/2",
+      "venue": "Example Journal",
+      "publication_type": "peer_reviewed",
+      "match_evidence": {
+        "pi_name_match": true,
+        "affiliation_match": "confirmed",
+        "topic_overlap": true,
+        "coauthor_overlap": false,
+        "lab_page_overlap": true
+      },
+      "work_id": "doi:10.0000/example.2",
+      "source_candidate_ids": [
+        2
+      ],
+      "author_identity": "confirmed",
       "match_tier": "confirmed",
-      "match_rationale": "PI is senior author; affiliation confirmed; topic overlaps with neural tube development research.",
-      "source_db": "pubmed"
+      "match_rationale": "PI identity and affiliation corroborated by topic or lab listing.",
+      "research_stage": "unknown",
+      "lab_contribution": "unknown",
+      "author_position": "last",
+      "corresponding_author": null,
+      "co_corresponding_author": null,
+      "pi_is_senior_author": true,
+      "abstract": "",
+      "baseline_tier": "confirmed"
     },
     {
       "candidate_id": 3,
-      "title": "Zebrafish models in developmental biology: a comprehensive review",
-      "authors": ["David Park", "Jane Doe", "Eva Muller", "Frank Garcia", "Grace Kim", "Hiro Tanaka"],
+      "title": "Comparison of synthetic models",
+      "authors": [
+        "A. Example",
+        "Jane Doe",
+        "C. Example",
+        "D. Example",
+        "E. Example",
+        "F. Example"
+      ],
       "year": 2022,
-      "doi": "10.1234/example.2022.3",
-      "venue": "Developmental Dynamics",
+      "doi": "10.0000/example.3",
+      "source_db": "semantic_scholar",
+      "source_id": "EXAMPLE_3",
+      "source_url": "https://example.org/papers/3",
+      "venue": "Example Journal",
+      "publication_type": "peer_reviewed",
+      "match_evidence": {
+        "pi_name_match": true,
+        "affiliation_match": "likely",
+        "topic_overlap": true,
+        "coauthor_overlap": false,
+        "lab_page_overlap": false
+      },
+      "work_id": "doi:10.0000/example.3",
+      "source_candidate_ids": [
+        3
+      ],
+      "author_identity": "confirmed",
       "match_tier": "likely",
-      "match_rationale": "PI listed as middle author; affiliation confirmed; topic overlaps broadly with lab methods.",
-      "source_db": "semantic_scholar"
-    },
-    {
-      "candidate_id": 5,
-      "title": "Neural crest derivatives in vertebrates",
-      "authors": ["Jane Doe", "Carol Chen"],
-      "year": 2024,
-      "venue": "bioRxiv",
-      "match_tier": "likely",
-      "match_rationale": "PI is first author; affiliation confirmed; topic overlaps with neural crest research.",
-      "source_db": "biorxiv"
+      "match_rationale": "PI identified with supporting lab evidence. Check affiliation.",
+      "research_stage": "unknown",
+      "lab_contribution": "unknown",
+      "author_position": "middle",
+      "corresponding_author": null,
+      "co_corresponding_author": null,
+      "pi_is_senior_author": false,
+      "abstract": "",
+      "baseline_tier": "likely"
     },
     {
       "candidate_id": 4,
-      "title": "CRISPR screening in model organisms",
-      "authors": ["J. Doe", "Alice Brown"],
+      "title": "Screening in synthetic models",
+      "authors": [
+        "J. Doe",
+        "B. Example"
+      ],
       "year": 2023,
-      "venue": "Genome Research",
+      "source_db": "semantic_scholar",
+      "source_id": "EXAMPLE_4",
+      "source_url": "https://example.org/papers/4",
+      "venue": "Example Journal",
+      "publication_type": "peer_reviewed",
+      "match_evidence": {
+        "pi_name_match": "partial",
+        "affiliation_match": "unknown",
+        "topic_overlap": false,
+        "coauthor_overlap": true,
+        "lab_page_overlap": false
+      },
+      "work_id": "semantic_scholar:EXAMPLE_4",
+      "source_candidate_ids": [
+        4
+      ],
+      "author_identity": "ambiguous",
       "match_tier": "ambiguous",
-      "match_rationale": "Author initials match PI but full name not confirmed; no affiliation data; coauthor overlap exists but topic does not match lab research.",
-      "source_db": "semantic_scholar"
+      "match_rationale": "PI identity needs author-specific corroboration.",
+      "research_stage": "unknown",
+      "lab_contribution": "unknown",
+      "author_position": "unknown",
+      "corresponding_author": null,
+      "co_corresponding_author": null,
+      "pi_is_senior_author": false,
+      "abstract": "",
+      "baseline_tier": "ambiguous"
+    },
+    {
+      "candidate_id": 5,
+      "title": "Patterns in model A",
+      "authors": [
+        "Jane Doe",
+        "B. Example"
+      ],
+      "year": 2024,
+      "source_db": "biorxiv",
+      "source_id": "EXAMPLE_5",
+      "source_url": "https://example.org/papers/5",
+      "publication_type": "preprint",
+      "match_evidence": {
+        "pi_name_match": true,
+        "affiliation_match": "confirmed",
+        "topic_overlap": true,
+        "coauthor_overlap": false,
+        "lab_page_overlap": false
+      },
+      "work_id": "biorxiv:EXAMPLE_5",
+      "source_candidate_ids": [
+        5
+      ],
+      "author_identity": "confirmed",
+      "match_tier": "confirmed",
+      "match_rationale": "PI identity and affiliation corroborated by topic or lab listing.",
+      "research_stage": "unknown",
+      "lab_contribution": "unknown",
+      "author_position": "first",
+      "corresponding_author": null,
+      "co_corresponding_author": null,
+      "pi_is_senior_author": false,
+      "abstract": "",
+      "baseline_tier": "confirmed"
     },
     {
       "candidate_id": 6,
-      "title": "Wnt signaling regulates neural stem cell proliferation",
-      "authors": ["Ivan Petrov", "Jane Doe"],
+      "title": "Example simulations across models",
+      "authors": [
+        "A. Example",
+        "Jane Doe"
+      ],
       "year": 2024,
-      "doi": "10.1234/example.2024.6",
-      "venue": "Cell Reports",
+      "doi": "10.0000/example.6",
+      "source_db": "lab_website",
+      "source_id": "EXAMPLE_6",
+      "source_url": "https://example.org/papers/6",
+      "venue": "Example Journal",
+      "publication_type": "peer_reviewed",
+      "match_evidence": {
+        "pi_name_match": true,
+        "affiliation_match": "confirmed",
+        "topic_overlap": true,
+        "coauthor_overlap": true,
+        "lab_page_overlap": true
+      },
+      "work_id": "doi:10.0000/example.6",
+      "source_candidate_ids": [
+        6
+      ],
+      "author_identity": "confirmed",
       "match_tier": "confirmed",
-      "match_rationale": "PI is senior author; publication listed on lab website; Wnt signaling directly aligns with lab research.",
-      "source_db": "lab_website"
+      "match_rationale": "PI identity and affiliation corroborated by topic or lab listing.",
+      "research_stage": "unknown",
+      "lab_contribution": "unknown",
+      "author_position": "last",
+      "corresponding_author": null,
+      "co_corresponding_author": null,
+      "pi_is_senior_author": true,
+      "abstract": "",
+      "baseline_tier": "confirmed"
     },
     {
       "candidate_id": 7,
-      "title": "Spectral imaging of neural crest delamination",
-      "authors": ["Karen Liu", "Ming Zhao", "Jane Doe", "Nathan Brooks", "Olivia Santos"],
+      "title": "Synthetic model comparison",
+      "authors": [
+        "A. Example",
+        "B. Example",
+        "Jane Doe",
+        "D. Example",
+        "E. Example"
+      ],
       "year": 2023,
-      "doi": "10.1234/example.2023.7",
-      "venue": "Developmental Cell",
+      "doi": "10.0000/example.7",
+      "source_db": "lab_website",
+      "source_id": "EXAMPLE_7",
+      "source_url": "https://example.org/papers/7",
+      "venue": "Example Journal",
+      "publication_type": "peer_reviewed",
+      "match_evidence": {
+        "pi_name_match": true,
+        "affiliation_match": "confirmed",
+        "topic_overlap": true,
+        "coauthor_overlap": true,
+        "lab_page_overlap": true
+      },
+      "work_id": "doi:10.0000/example.7",
+      "source_candidate_ids": [
+        7
+      ],
+      "author_identity": "confirmed",
       "match_tier": "confirmed",
-      "match_rationale": "PI is middle author; publication listed on lab website; neural crest delamination overlaps with lab research.",
-      "source_db": "lab_website"
+      "match_rationale": "PI identity and affiliation corroborated by topic or lab listing.",
+      "research_stage": "unknown",
+      "lab_contribution": "unknown",
+      "author_position": "middle",
+      "corresponding_author": null,
+      "co_corresponding_author": null,
+      "pi_is_senior_author": false,
+      "abstract": "",
+      "baseline_tier": "confirmed"
     }
   ],
   "tier_counts": {
-    "confirmed": 4,
-    "likely": 2,
+    "confirmed": 5,
+    "likely": 1,
     "ambiguous": 1,
     "rejected": 0
   }
