@@ -10,6 +10,7 @@ No network calls. Copy into <run>/tools/ and adapt for real runs.
 
 import argparse
 import hashlib
+import runpy
 import subprocess
 import sys
 import json
@@ -207,6 +208,24 @@ def validate_run(manifest: dict, folder: Path, skills: Path) -> None:
         elif step["audit_status"] == "partial":
             partial = True
             step["status"] = "partial"
+    if not failed:
+        profile = read_json(folder / "lab_profile.json")
+        inputs = read_json(folder / "lab_summary_input.json")
+        context = profile.get("discipline_context", {})
+        if inputs.get("disciplines") or (folder / "discipline_context.json").exists():
+            try:
+                selector = skills / "academic-lab-summarizer/scripts/select_disciplines.py"
+                expected, _ = runpy.run_path(str(selector))["select"](inputs)
+                if context != expected:
+                    raise ValueError("Stale discipline selection. Rerun select_disciplines.py and synthesis.")
+            except (OSError, ValueError) as exc:
+                failed = True
+                manifest["steps"][-1].update(status="failed", validation_status="fail", diagnostic=str(exc))
+                print(str(exc), file=sys.stderr)
+        for name in ("as_of", "pi_id", "publication_window", "publication_coverage"):
+            manifest[name] = profile.get(name)
+        manifest["funding_coverage"] = profile.get("funding_summary", {}).get("coverage", "unknown")
+        manifest["disciplines"] = context.get("guides", [])
     manifest["schema_version"] = 2
     manifest["overall_status"] = "failed" if failed else ("partial" if partial else "completed")
     if not failed:

@@ -125,3 +125,19 @@ class DossierPipeline(unittest.TestCase):
         profile["pi_career"][0]["mentor"] = "Unsupported Example"
         self.write("lab_profile.json", profile)
         self.assertIn("pi_career differs", self.call(SYN, "validate_lab_summary_artifacts", self.directory, fail=True))
+
+    def test_discipline_selection_is_bound_to_the_report(self):
+        self.prepare()
+        data = self.read(self.inp.name)
+        data.update(disciplines=["engineering", "computer-science"], discipline_reason="Shared software.")
+        self.write(self.inp.name, data)
+        subprocess.run([sys.executable, ROOT / MAIN / "scripts/select_disciplines.py", self.directory],
+                       capture_output=True, check=True)
+        self.synthesize()
+        self.call(MAIN, "run_academic_lab_summarizer", *self.args)
+        manifest = self.read("lab_summary_manifest.json")
+        self.assertEqual([g["id"] for g in manifest["disciplines"]], ["general", *data["disciplines"]])
+        self.assertEqual("not_searched", manifest["funding_coverage"])
+        data.update(disciplines=["mathematics"])
+        self.write(self.inp.name, data)
+        self.assertIn("Stale discipline", self.call(MAIN, "run_academic_lab_summarizer", *self.args, fail=True))

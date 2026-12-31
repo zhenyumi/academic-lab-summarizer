@@ -398,6 +398,8 @@ def validate_artifacts(artifact_dir: Path, sample_names: bool = False) -> list[s
             pub_audit = optional("publication_audit.json") or {}
             year = int(observed[:4])
             derived = {
+                "discipline_context": optional("discipline_context.json") or {
+                    "lab_id": profile["lab_id"], "guides": [], "warnings": ["No discipline context supplied."]},
                 "pi_career": runner["extract_pi_career"](website),
                 "team_summary": runner["extract_team_summary"](website),
                 "methods_and_models": runner["extract_methods_and_models"](website, papers),

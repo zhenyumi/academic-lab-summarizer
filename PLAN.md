@@ -84,7 +84,7 @@ the latest commits on main. Never overwrite an intervening remote edit.
   Show research evolution, project roles, team and alumni destinations, method
   ownership, grant timelines, PI roles, missing coverage and conflicts. Test
   duplicate people/awards, historical work, expired funding and weak evidence.
-- [ ] **E. Discipline guides.** Load a general reference plus relevant field
+- [x] **E. Discipline guides.** Load a general reference plus relevant field
   files only. Support explicit and mixed disciplines, unknown-field fallback,
   recorded reasons and versions. Start with biomedical sciences, neuroscience,
   chemistry, computer science, mathematics, physics, engineering and social
@@ -111,3 +111,4 @@ on main. Roll back by reverting the relevant commits in reverse dependency order
 - C · Dated role-specific signals, negative notices and later closures verified through report validation.
 - B · Verified identity conflicts, history and deduplication, search coverage, raw input preservation and synthetic sample links. Ignored runtime data outside standard directories as well.
 - D · Tested PI history, current-group contributions, recruitment, team and funding against sources. A new group with empty publication input passes as partial with distinct coverage states.
+- E · Wired the shared guide and eight optional field guides into input selection, profiles and manifests. Tested combined choices, unknown fields, portability and stale selections.

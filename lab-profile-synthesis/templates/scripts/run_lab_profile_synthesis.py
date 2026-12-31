@@ -1724,6 +1724,10 @@ def main() -> int:
     curated = load("publications.curated.json")
     pub_evidence = load("publication_evidence.jsonl")
     themes = load("research_theme_profile.json")
+    discipline = load("discipline_context.json", optional=True)
+    if discipline and (not isinstance(discipline.get("guides"), list)
+                       or not discipline["guides"] or discipline["guides"][0].get("id") != "general"):
+        parser.error("Refresh discipline_context.json using select_disciplines.py")
     funding_records = load("funding_records.jsonl", optional=True)
     publication_audit = load("publication_audit.json", optional=True) or {}
     plan = load("publication_search_plan.json", optional=True) or {}
@@ -1751,6 +1755,8 @@ def main() -> int:
         "as_of": as_of,
         "pi_id": inp.get("pi_id") or inp.get("orcid"),
         "publication_window": plan.get("year_range"),
+        "discipline_context": discipline or {
+            "lab_id": lab_id, "guides": [], "warnings": ["No discipline context supplied."]},
         "publication_coverage": coverage,
     })
     if not (lab_profile["confirmed_publication_count"] or lab_profile["likely_publication_count"]):
