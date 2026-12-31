@@ -2,7 +2,7 @@
 
 > Adapted from the `paper-lookup` skill ([K-Dense-AI/scientific-agent-skills](https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/paper-lookup), MIT License, © K-Dense Inc.), specialized for lab publication profiling: find papers by a known PI, enrich candidates with abstracts/citation data, and cross-check other sources.
 
-**Tiered policy role:** Tier 1, `supplementary`. Always activated. Used for enrichment, ranking, abstracts, and cross-checking OpenAlex results.
+**Tiered policy role:** Tier 1, `supplementary`. Use public access for enrichment, ranking, abstracts and cross-checking OpenAlex results.
 
 ## Base URL
 
@@ -12,14 +12,13 @@ https://api.semanticscholar.org/graph/v1
 
 ## Authentication
 
-- **Without key:** shared rate pool; 429 responses are common. Proceed, but expect retries.
-- **With key:** 1 request/second. Header: `x-api-key: $S2_API_KEY` — register at https://www.semanticscholar.org/product/api#api-key-form
-- Keys require a custom header, so use `curl`, not a summarizing fetch tool.
+Follow [Privacy before every request](../../../../SKILL.md#privacy-before-every-request). Use anonymous queries with public PI names or scholarly identifiers only. Never load a key from the environment.
+
+If identification or credentials are required, log `skipped` with a privacy reason, report unknown coverage and try public publisher pages. Any exception requires explicit current user approval for the exact value, Semantic Scholar, this task and purpose.
 
 ## Rate Limits
 
-- 1 request/second with a key; shared pool without.
-- Repo policy applies on top: minimum 1s delay, exponential backoff on 429/503, skip after 3 consecutive failures and record `rate_limit_state`. On 429, retry once, then tell the user an `S2_API_KEY` would help.
+- Use a minimum 1s delay and exponential backoff on 429/503. Stop after 3 consecutive failures or 60s per source and record `rate_limit_state`. Never add identity or credentials on retry.
 
 ## The `fields` Parameter
 
@@ -34,7 +33,7 @@ fields=title,year,abstract,venue,publicationTypes,publicationDate,externalIds,au
 1. **Find the PI author record**:
 
 ```bash
-curl -s -H "x-api-key: $S2_API_KEY" --get \
+curl -q -s --get \
   "https://api.semanticscholar.org/graph/v1/author/search" \
   --data-urlencode "query=Jane Doe" \
   --data-urlencode "fields=name,affiliations,paperCount,citationCount,externalIds" \
@@ -46,7 +45,7 @@ Match on `name` + `affiliations` against the lab institution. Record `authorId`.
 2. **Fetch the author's papers**:
 
 ```bash
-curl -s -H "x-api-key: $S2_API_KEY" --get \
+curl -q -s --get \
   "https://api.semanticscholar.org/graph/v1/author/AUTHOR_ID/papers" \
   --data-urlencode "fields=title,year,abstract,venue,publicationTypes,publicationDate,externalIds,authors,isOpenAccess,openAccessPdf" \
   --data-urlencode "limit=100"
@@ -65,7 +64,7 @@ Also accepts `ARXIV:{id}`, `PMID:{id}`, `PMCID:{id}`, `CorpusId:{id}`, or the 40
 4. **Batch enrichment** (up to 500 ids, POST — must use `curl`):
 
 ```bash
-curl -s -X POST -H "x-api-key: $S2_API_KEY" -H "Content-Type: application/json" \
+curl -q -s -X POST -H "Content-Type: application/json" \
   "https://api.semanticscholar.org/graph/v1/paper/batch?fields=title,year,abstract,externalIds" \
   -d '{"ids": ["DOI:10.0000/example.paper", "PMID:PMID_EXAMPLE_4"]}'
 ```
@@ -110,12 +109,12 @@ curl -s -X POST -H "x-api-key: $S2_API_KEY" -H "Content-Type: application/json" 
 | `year` | `year` |
 | `venue` | `venue` |
 | `publication_type` | `publicationTypes` → `JournalArticle`/`Conference`/`Review` → `"peer_reviewed"`; venue/ids indicating arXiv/bioRxiv/medRxiv → `"preprint"` |
-| `abstract` | `abstract` verbatim; `""` if null (never substitute the title) |
+| `abstract` | Full `abstract` with contact details redacted, `""` if null (never substitute the title) |
 | `match_evidence.affiliation_match` | Author record `affiliations` vs lab institution |
 
 ## Errors and Hazards
 
-- `{"message": "Too Many Requests", "code": "429"}` — back off; without a key this is routine.
+- `{"message": "Too Many Requests", "code": "429"}` — back off.
 - HTTP 404 on `/paper/{id}`: wrong identifier format — check the `DOI:`/`PMID:`/`ARXIV:` prefix.
 - Author search returns best-effort matches; never assume the first hit is the PI without an affiliation or ORCID check.
 

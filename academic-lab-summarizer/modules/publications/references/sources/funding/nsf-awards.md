@@ -2,6 +2,8 @@
 
 Covers active and historical US National Science Foundation awards (BIO/IOS, CISE, NeuroNex, CRCNS, CAREER, Brain & Cognitive Sciences).
 
+Follow [Privacy before every request](../../../../../SKILL.md#privacy-before-every-request) and the [funding privacy rules](README.md#privacy). Use only the minimum public PI, institution or award details.
+
 ## Base URL
 
 ```text
@@ -16,7 +18,7 @@ https://api.nsf.gov/services/v1/awards.json
 ## Retrieval Recipe (Active + Historical)
 
 ```bash
-curl -s --get "https://api.nsf.gov/services/v1/awards.json" \
+curl -q -s --get "https://api.nsf.gov/services/v1/awards.json" \
   --data-urlencode "pdPIName=Jane Doe" \
   --data-urlencode "awardeeName=Example University" \
   --data-urlencode "printFields=id,title,agency,awardeeName,awardeeCity,awardeeStateCode,pdPIName,coPDPI,startDate,expDate,estimatedTotalAmt,fundsObligatedAmt,abstractText"

@@ -4,10 +4,18 @@ Funding records describe resources. Verify recruitment separately using dated po
 
 Because `academic-lab-summarizer` supports labs worldwide across disciplines, funding retrieval combines **public grant APIs**, **publication funding acknowledgments**, and **non-grant/institutional resource signals** into an optional `funding_records.jsonl` artifact under `lab_summaries/<lab_id>/`.
 
+## Privacy
+
+Follow [Privacy before every request](../../../../../SKILL.md#privacy-before-every-request). Search anonymously with the minimum public PI, institution, project or award details. Never supply user context, consult stored credentials or environment variables, reuse a signed-in session, contact anyone or invent contact details.
+
+If a service requires identification or credentials, skip it unless the user explicitly approves the exact value, service, task and purpose in the current request. Record the privacy reason and unknown coverage. Try public funder pages or publication acknowledgments. If no funding source could be checked, leave `funding_records.jsonl` absent.
+
+Keep only public evidence. Remove contact information, credentials and session parameters from links, excerpts, logs and errors before saving. Use a clean public record URL and a short factual summary if the original text contains sensitive details.
+
 ## When to Run Funding Retrieval
 
 - **Always recommended** when evaluating a lab for a fellowship, postdoc, PhD, or research staff role, regardless of country or discipline.
-- **Zero-cost baseline**: OpenAlex `funders[]` and `awards[]` and PubMed `<GrantList>` (already fetched during publication retrieval) provide global historical and recent funder acknowledgments even in regions without open public grant APIs.
+- **Publication records** can provide OpenAlex `funders[]` and `awards[]` and PubMed `<GrantList>` when available through permitted retrieval.
 - **Regional public APIs**: Query the PI's region-appropriate grant API(s) below for both **active** and **historical** awards.
 
 ## Reference Files

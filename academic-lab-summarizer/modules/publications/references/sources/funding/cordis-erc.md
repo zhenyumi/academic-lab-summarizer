@@ -2,6 +2,8 @@
 
 Covers active and historical European Research Council (**ERC Starting / Consolidator / Advanced / Synergy**), **Horizon Europe**, **Horizon 2020**, and **Marie Skłodowska-Curie Actions (MSCA)** grants via the public OpenAIRE Graph API and CORDIS project pages.
 
+Follow [Privacy before every request](../../../../../SKILL.md#privacy-before-every-request) and the [funding privacy rules](README.md#privacy). Use only the minimum public PI, institution or award details.
+
 ## Base URLs
 
 - OpenAIRE Graph Projects API: `https://api.openaire.eu/search/projects`
@@ -18,7 +20,7 @@ Covers active and historical European Research Council (**ERC Starting / Consoli
 Query by PI surname/full name or institution keywords, filtered to EU Horizon (`EC` / `HE` / `H2020`):
 
 ```bash
-curl -s --get "https://api.openaire.eu/search/projects" \
+curl -q -s --get "https://api.openaire.eu/search/projects" \
   --data-urlencode "keywords=Jane Doe" \
   --data-urlencode "funder=EC" \
   --data-urlencode "format=json" \

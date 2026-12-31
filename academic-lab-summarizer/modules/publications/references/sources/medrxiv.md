@@ -16,14 +16,14 @@ https://api.biorxiv.org
 
 ## Authentication
 
-None required. Fully public. No documented rate limits — still respect the repo policy (1s delay, backoff on failure).
+Follow [Privacy before every request](../../../../SKILL.md#privacy-before-every-request). Use anonymous public access. Prefer a public DOI. Discard contact details when checking authors and affiliations. No documented rate limits — still respect the repo policy (1s delay, backoff on failure).
 
 ## Lab Retrieval Recipe
 
 1. **Confirm a known preprint by DOI**:
 
 ```bash
-curl -s "https://api.biorxiv.org/details/medrxiv/10.0000/example.preprint/na/json"
+curl -q -s "https://api.biorxiv.org/details/medrxiv/10.0000/example.preprint/na/json"
 ```
 
 Use `author_corresponding` and `author_corresponding_institution` as affiliation evidence; `published` links to the journal version (or `"NA"`).
@@ -31,7 +31,7 @@ Use `author_corresponding` and `author_corresponding_institution` as affiliation
 2. **Recent-preprint sweep** (last resort, noisy):
 
 ```bash
-curl -s "https://api.biorxiv.org/details/medrxiv/30d/0"
+curl -q -s "https://api.biorxiv.org/details/medrxiv/30d/0"
 ```
 
 Narrow window (`Nd` days or a 1–3 day `YYYY-MM-DD/YYYY-MM-DD` span), filter returned records locally by author name, and keep uncorroborated hits at `ambiguous`.

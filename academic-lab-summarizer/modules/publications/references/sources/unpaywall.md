@@ -2,7 +2,7 @@
 
 > Adapted from the `paper-lookup` skill ([K-Dense-AI/scientific-agent-skills](https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/paper-lookup), MIT License, © K-Dense Inc.), specialized for lab publication profiling: resolve open-access status and legal PDF links for already-retrieved candidates.
 
-**Role:** OA enrichment, **not a discovery source**. Unpaywall is not part of the tiered search policy, never creates candidates, and its name must not appear in `publication_candidates.jsonl` `source_db`. Use it to enrich existing candidates (and downstream important-publication full-text enrichment, which uses OA full text only).
+**Role:** Optional open-access enrichment for existing candidates. Skip by default. Unpaywall is outside the tiered search policy and never creates candidates or appears as a `source_db`.
 
 ## Base URL
 
@@ -12,7 +12,9 @@ https://api.unpaywall.org/v2
 
 ## Authentication
 
-No API key. You must include a **real email address** as a query parameter: `?email=you@example.com`. Unpaywall rejects placeholder emails (e.g. `test@example.com`) with HTTP 422.
+Follow [Privacy before every request](../../../../SKILL.md#privacy-before-every-request). This API requires an email address in the request URL. Without the user's explicit current approval for the exact address, Unpaywall, this task and the DOI lookup purpose, skip the API. Never infer, retrieve, borrow or invent an address. Record the privacy reason in the enrichment notes and leave OA status unknown unless verified elsewhere. Try a public publisher or repository page.
+
+Even with approval, skip if you cannot keep the address out of command history, logs, errors and saved URLs. Never forward it to a publisher or repository.
 
 ## Rate Limits
 
@@ -21,11 +23,7 @@ No API key. You must include a **real email address** as a query parameter: `?em
 
 ## Lab Enrichment Recipe
 
-For each curated `confirmed`/`likely` candidate that has a DOI (prioritize the ones selected as important publications):
-
-```bash
-curl -s "https://api.unpaywall.org/v2/10.0000/example.paper?email=you@example.com"
-```
+For an authorized lookup, check only the public DOI of a curated `confirmed` or `likely` candidate. Prioritize important publications.
 
 1. Check `is_oa`. If true, take `best_oa_location.url_for_pdf` (fall back to `best_oa_location.url`) as the legal full-text source.
 2. Record `oa_status` (`gold` / `hybrid` / `bronze` / `green` / `closed`) alongside the candidate's enrichment notes for the downstream evidence-level indicator (`Full Text` / `Abstract` / `Metadata Only`).
@@ -33,12 +31,6 @@ curl -s "https://api.unpaywall.org/v2/10.0000/example.paper?email=you@example.co
 4. Prefer `host_type: "repository"` copies (`green`) when the publisher PDF is unavailable.
 
 Do **not** use `/v2/search` — it has been unreliable (HTTP 500); discovery belongs to the tiered sources.
-
-## Key Endpoint
-
-| Endpoint | Use |
-|---|---|
-| `GET /v2/{doi}?email={email}` | OA status + best legal PDF/landing-page links for one DOI |
 
 ## Response Essentials
 
@@ -79,8 +71,8 @@ Do **not** use `/v2/search` — it has been unreliable (HTTP 500); discovery bel
 ## Errors and Hazards
 
 - HTTP 404: DOI not in Unpaywall — treat OA status as unknown, do not fabricate a link.
-- HTTP 422: placeholder email rejected — use a real address.
-- Keep the resolved PDF URL and `oa_status` with the candidate. Record full-text support only after reading the relevant passage.
+- HTTP 422 — stop. Never substitute a different address.
+- Store only a clean public link and `oa_status`. Omit signed links, contact details and tracking parameters. Record full-text support only after reading the relevant passage.
 
 ## Upstream
 

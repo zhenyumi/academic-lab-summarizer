@@ -2,7 +2,7 @@
 
 > Adapted from the `paper-lookup` skill ([K-Dense-AI/scientific-agent-skills](https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/paper-lookup), MIT License, © K-Dense Inc.), specialized for lab publication profiling: find works by a known PI at a known institution within a year range, then normalize results into `publication_candidates.jsonl`.
 
-**Tiered policy role:** Tier 1, `primary`. Always activated. OpenAlex is the default structured starting point for author/institution/works lookup.
+**Tiered policy role:** Tier 1, `primary`. Start with OpenAlex when public access permits.
 
 ## Base URL
 
@@ -12,9 +12,9 @@ https://api.openalex.org
 
 ## Authentication
 
-- **API key recommended** (free): `?api_key=$OPENALEX_API_KEY` — register at https://openalex.org/settings/api
-- Legacy polite pool: `?mailto=you@example.com`
-- No key: works, but expect tighter limits.
+Follow [Privacy before every request](../../../../SKILL.md#privacy-before-every-request). Use the examples only where anonymous queries are allowed. Send minimum public PI, institution and work details. Never look up contact details or load credentials from the environment.
+
+If identification or a key is required, skip by default. Only use an exact value the user explicitly approves for OpenAlex, this task and purpose in the current request. For a privacy skip, log `skipped`, explain the privacy reason and report unknown coverage. Continue with public alternatives such as Crossref.
 
 ## Rate Limits
 
@@ -26,7 +26,7 @@ https://api.openalex.org
 1. **Resolve the institution** (once per run):
 
 ```bash
-curl -s --get "https://api.openalex.org/institutions" \
+curl -q -s --get "https://api.openalex.org/institutions" \
   --data-urlencode "search=Example University" --data-urlencode "per_page=5"
 ```
 
@@ -35,7 +35,7 @@ Pick the best-matching institution and note its short id (e.g., `I_EXAMPLE`).
 2. **Find the PI author record**:
 
 ```bash
-curl -s --get "https://api.openalex.org/authors" \
+curl -q -s --get "https://api.openalex.org/authors" \
   --data-urlencode "search=Jane Doe" \
   --data-urlencode "filter=last_known_institutions.id:I_EXAMPLE" \
   --data-urlencode "per_page=10"
@@ -46,7 +46,7 @@ Check full names and aliases. Repeat the search without the latest-institution f
 3. **Fetch the author's works in the year range** (use a dynamic 5–6 year window based on the current year, e.g., `[current_year - 5, current_year]`; optionally widen the query when inspecting historical funding acknowledgments or long-term PI trajectory):
 
 ```bash
-curl -s --get "https://api.openalex.org/works" \
+curl -q -s --get "https://api.openalex.org/works" \
   --data-urlencode "filter=authorships.author.id:A_EXAMPLE,from_publication_date:2021-01-01,to_publication_date:2026-12-31" \
   --data-urlencode "sort=publication_date:desc" \
   --data-urlencode "per_page=100" \
@@ -99,7 +99,7 @@ Work object fields used for candidates:
 }
 ```
 
-**Abstract reconstruction:** `abstract_inverted_index` maps each word to its positions. Rebuild the full text by placing every word at its position and joining in ascending order. Never truncate; never fall back to the title.
+**Abstract reconstruction:** `abstract_inverted_index` maps each word to its positions. Rebuild the full text by placing every word at its position and joining in ascending order. Redact contact details before saving. Never substitute the title.
 
 ## Candidate Field Mapping
 
@@ -123,7 +123,7 @@ Use `funders` and `awards` in work projections. If either is unavailable, log th
 
 ## Errors and Hazards
 
-- HTTP 403: invalid API key. HTTP 429: rate limit — back off per repo policy.
+- HTTP 401/403 — stop and record the access failure. HTTP 429 — back off per repo policy. Never add credentials on retry.
 - `search` uses stemming; for exact author matching rely on the author-id route, not free-text works search.
 - An author id that silently disappears between runs usually means an OpenAlex author-record merge — re-resolve via `/authors?search=`.
 

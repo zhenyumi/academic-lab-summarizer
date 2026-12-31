@@ -12,23 +12,18 @@ https://api.crossref.org
 
 ## Authentication
 
-None required. Add `mailto=you@example.com` to every request for the **polite pool** (2× rate limits).
+Follow [Privacy before every request](../../../../SKILL.md#privacy-before-every-request). Use the public pool without contact details or credentials. Prefer a public DOI. Use only public PI and institution details for fallback searches.
 
 ## Rate Limits
 
-| Pool | Rate | Concurrency |
-|---|---|---|
-| Public (no mailto) | 5 req/sec | 1 |
-| Polite (with mailto) | 10 req/sec | 3 |
-
-Repo policy applies on top: minimum 1s delay, exponential backoff on 429/503, skip after 3 consecutive failures, 60s per-source window.
+Make one request at a time with a minimum 1s delay. Back off exponentially on 429/503 and stop after 3 consecutive failures or 60s per source.
 
 ## Lab Retrieval Recipe
 
 1. **DOI verification (primary use)** — for each candidate from Tier 0/1 with a DOI but missing/inconsistent venue or date:
 
 ```bash
-curl -s "https://api.crossref.org/works/10.0000%2Fexample.paper?mailto=you@example.com"
+curl -q -s "https://api.crossref.org/works/10.0000%2Fexample.paper"
 ```
 
 URL-encode the DOI (`/` → `%2F`). Verify `container-title`, `published.date-parts`, `publisher`, and `type`; store publication year as primary and online/print dates as supplementary.
@@ -36,12 +31,11 @@ URL-encode the DOI (`/` → `%2F`). Verify `container-title`, `published.date-pa
 2. **Author + affiliation fallback search** (only when Tier 1 found nothing):
 
 ```bash
-curl -s --get "https://api.crossref.org/works" \
+curl -q -s --get "https://api.crossref.org/works" \
   --data-urlencode "query.author=Jane Doe" \
   --data-urlencode "query.affiliation=Example University" \
   --data-urlencode "filter=from-pub-date:2020-01-01,until-pub-date:2026-12-31,type:journal-article" \
-  --data-urlencode "rows=50" --data-urlencode "sort=published" --data-urlencode "order=desc" \
-  --data-urlencode "mailto=you@example.com"
+  --data-urlencode "rows=50" --data-urlencode "sort=published" --data-urlencode "order=desc"
 ```
 
 Crossref affiliation search is free-text over deposited metadata and coverage is spotty — precision is low. Treat these hits as leads: verify each against OpenAlex/Semantic Scholar before admitting it as a candidate, and never let a bare `query.affiliation` hit raise a match above `ambiguous` on its own.
@@ -96,7 +90,7 @@ Useful filters: `from-pub-date` / `until-pub-date`, `from-online-pub-date`, `typ
 ## Errors and Hazards
 
 - HTTP 404 on `/works/{doi}`: wrong or unregistered DOI — try title search or another source.
-- HTTP 429: temporarily blocked — back off; add `mailto` if absent.
+- HTTP 429 — back off without adding identifying information.
 - Deposited metadata quality varies by publisher; missing affiliation/abstract fields are normal, not an error.
 
 ## Upstream

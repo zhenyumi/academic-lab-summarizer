@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -10,7 +9,7 @@ import tempfile
 
 from inputs import OBSERVATIONS, check_inputs, prepare_review
 from run_academic_lab_summarizer import ROOT, call, read_json, run_workflow
-from validate_lab_summary_manifest import EXPECTED_ARTIFACTS
+from privacy import MANIFEST, check_workspace, snapshot
 
 EXAMPLES = {
     "lab_summary_input.json": "publications",
@@ -18,19 +17,6 @@ EXAMPLES = {
     "lab_site_evidence.jsonl": "site",
     "publication_candidates.jsonl": "publications",
 }
-MANIFEST = "lab_summary_manifest.json"
-ARTIFACTS = OBSERVATIONS.union(*EXPECTED_ARTIFACTS.values(), {MANIFEST, "discipline_context.json"})
-
-
-def snapshot(directory: Path) -> dict[str, str]:
-    """Use the same set of files as the manifest, plus the manifest itself."""
-    result = {}
-    for item in directory.iterdir() if directory.exists() else ():
-        if item.name in ARTIFACTS:
-            if item.is_symlink() or not item.is_file():
-                raise ValueError(f"Expected a regular artifact file at {item}")
-            result[item.name] = hashlib.sha256(item.read_bytes()).hexdigest()
-    return result
 
 
 def prepare_stage(module: str, directory: Path) -> None:
@@ -107,7 +93,7 @@ def build(directory: Path, *, example: bool = False, finalize_only: bool = False
         raise ValueError("Create the private lab directory and lab_summary_input.json. See references/input.md.")
 
     reports = workspace / "reports/lab-summaries"
-    before = snapshot(directory)
+    before = check_workspace(directory)
     if not example:
         context = check_inputs(directory, set(before))
         guard_changes(directory, before, finalize_only)
@@ -174,7 +160,7 @@ def main() -> None:
             directory = args.artifact_dir.resolve()
             if directory.parent.name != "lab_summaries":
                 raise ValueError("Expected <workspace>/lab_summaries/<lab_id>")
-            snapshot(directory)
+            check_workspace(directory)
             print("Edit", prepare_review(directory), "then rerun without --prepare-review.")
             return
         report = build(args.artifact_dir, example=args.example, finalize_only=args.finalize_only, check=args.check)

@@ -14,14 +14,14 @@ https://api.biorxiv.org
 
 ## Authentication
 
-None required. Fully public. No documented rate limits — still respect the repo policy (1s delay, backoff on failure).
+Follow [Privacy before every request](../../../../SKILL.md#privacy-before-every-request). Use anonymous public access. Prefer a public DOI. Discard contact details when checking authors and affiliations. No documented rate limits — still respect the repo policy (1s delay, backoff on failure).
 
 ## Lab Retrieval Recipe
 
 1. **Confirm a known preprint by DOI** (candidates discovered via Semantic Scholar/OpenAlex or the lab website):
 
 ```bash
-curl -s "https://api.biorxiv.org/details/biorxiv/10.0000/example.preprint/na/json"
+curl -q -s "https://api.biorxiv.org/details/biorxiv/10.0000/example.preprint/na/json"
 ```
 
 Use `author_corresponding` and `author_corresponding_institution` as affiliation evidence; `published` links to the journal version (or `"NA"`).
@@ -29,7 +29,7 @@ Use `author_corresponding` and `author_corresponding_institution` as affiliation
 2. **Recent-preprint sweep** (only when the lab is expected to have very recent preprints and other sources lag):
 
 ```bash
-curl -s "https://api.biorxiv.org/details/biorxiv/30d/0?category=neuroscience"
+curl -q -s "https://api.biorxiv.org/details/biorxiv/30d/0?category=neuroscience"
 ```
 
 Browse a narrow window (last N days via `Nd`, or `YYYY-MM-DD/YYYY-MM-DD` with 1–3 day spans) and filter the returned `collection` locally by author name. This is noisy — date browsing returns ~100 records per page across the whole server (or category); use it as a last resort, and keep the match tier at `ambiguous` unless corroborated.

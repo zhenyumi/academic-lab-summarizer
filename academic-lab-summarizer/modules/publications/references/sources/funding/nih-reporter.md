@@ -2,6 +2,8 @@
 
 Covers active and historical NIH grants (including **NINDS**, **NIMH**, **NIA**, **NIDA**, **NEI**, **NIDCD**, and the **BRAIN Initiative** — R01, R21, R35, U01, U19, P01, RF1, K99/R00, F32, T32).
 
+Follow [Privacy before every request](../../../../../SKILL.md#privacy-before-every-request) and the [funding privacy rules](README.md#privacy). Use only the minimum public PI, institution or award details.
+
 ## Base URL
 
 ```text
@@ -18,7 +20,7 @@ https://api.reporter.nih.gov/v2/projects/search
 ### 1. Active Grants for a PI + Institution
 
 ```bash
-curl -s -X POST "https://api.reporter.nih.gov/v2/projects/search" \
+curl -q -s -X POST "https://api.reporter.nih.gov/v2/projects/search" \
   -H "Content-Type: application/json" \
   -d '{
     "criteria": {

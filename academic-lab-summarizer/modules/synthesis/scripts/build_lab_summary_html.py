@@ -3,16 +3,22 @@
 from __future__ import annotations
 
 import argparse
-import runpy
-import hashlib
 import html
 import json
 import re
+import runpy
 import shutil
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+try:
+    from privacy import check_workspace
+finally:
+    sys.path.pop(0)
 
 
 def read_json(path: Path, default: Any) -> Any:
@@ -89,9 +95,7 @@ def reserve_task_dir(base_dir: Path, preferred_task_id: str) -> Path:
 
 
 def report_dir_for_lab_summaries(lab_summaries_dir: Path, profile: dict[str, Any], manifest: dict[str, Any]) -> Path:
-    resolved = lab_summaries_dir.resolve()
-    if resolved.name == "artifacts" and resolved.parent.parent.name == "lab-summaries":
-        return resolved.parent
+    # Rebuilding an older package must not inherit unrelated files or overwrite the original.
     workspace = workspace_for_lab_summaries(lab_summaries_dir)
     label = (
         profile.get("lab_name")
@@ -107,22 +111,6 @@ def report_dir_for_lab_summaries(lab_summaries_dir: Path, profile: dict[str, Any
 
 def relpath(path: Path, base: Path) -> str:
     return path.resolve().relative_to(base.resolve()).as_posix()
-
-
-def copy_artifacts(lab_summaries_dir: Path, artifacts_dir: Path) -> None:
-    artifacts_dir.mkdir(parents=True, exist_ok=True)
-    for src in sorted(lab_summaries_dir.iterdir()) if lab_summaries_dir.exists() else []:
-        if src.name in {"site", "assets"} or src.is_symlink():
-            continue
-        dst = artifacts_dir / src.name
-        if src.is_file() and src.suffix in {".json", ".jsonl", ".md"}:
-            shutil.copy2(src, dst)
-        elif src.is_dir() and src.name == "tools" and not dst.exists():
-            shutil.copytree(
-                src,
-                dst,
-                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-            )
 
 
 def md_to_html(text: str) -> str:
@@ -812,6 +800,7 @@ def render_html(
     all_pubs: list[dict[str, Any]] | None = None,
     pi_name: str = "",
     curated_map: dict[str, dict[str, Any]] | None = None,
+    checked_artifacts: dict[str, str] | None = None,
 ) -> str:
     _site_ev = site_ev_map or {}
     _pub_ev = pub_ev_map or {}
@@ -1090,10 +1079,12 @@ def render_html(
       </div>
     </details>"""
 
-    artifacts_html = ""
-    json_files = sorted(lab_summaries_dir.glob("*.json")) + sorted(lab_summaries_dir.glob("*.jsonl"))
-    for f in json_files:
-        artifacts_html += f'<a href="{artifact_prefix}{e(f.name)}">{e(f.name)}</a>\n'
+    if checked_artifacts is None:
+        checked_artifacts = check_workspace(lab_summaries_dir)
+    artifacts_html = "".join(
+        f'<a href="{artifact_prefix}{e(name)}">{e(name)}</a>\n'
+        for name in sorted(checked_artifacts) if name.endswith((".json", ".jsonl"))
+    )
     limitations_items = "".join(f"<li>{e(lim)}</li>" for lim in limitations)
     if not limitations_items:
         limitations_items = '<li class="muted">No limitations recorded.</li>'
@@ -1103,7 +1094,7 @@ def render_html(
     research_summary = profile.get("research_summary", "")
     pi_meta_parts = [f"PI: {e(pi_name)}" + (f" ({e(pi_title)})" if pi_title else ""), f"Institution: {e(institution)}"]
     if pi_email:
-        pi_meta_parts.append(f'<a href="mailto:{e(pi_email)}">{e(pi_email)}</a>')
+        pi_meta_parts.append(e(pi_email))
 
     postdoc_signal = profile.get("postdoc_position_signal", "")
     postdoc_stat_html = (
@@ -1364,6 +1355,7 @@ def _pi_last_name(pi_name: str) -> str:
 
 
 def build(lab_summaries_dir: Path) -> Path:
+    checked_artifacts = check_workspace(lab_summaries_dir)
     profile = read_json(lab_summaries_dir / "lab_profile.json", {})
     fit_assessment = read_json(lab_summaries_dir / "lab_summary_assessment.json", {})
     positions = read_json(lab_summaries_dir / "position_signals.json", {})
@@ -1376,15 +1368,12 @@ def build(lab_summaries_dir: Path) -> Path:
     ):
         raise ValueError("Cannot publish a failed run or a fixture-only manifest")
     if ("validated_files" in manifest or "discipline_context" in profile
-            or (lab_summaries_dir / "discipline_context.json").exists()
+            or "discipline_context.json" in checked_artifacts
             or profile.get("schema_version") == 2 or manifest.get("schema_version") == 2):
         if profile.get("schema_version") != 2 or manifest.get("schema_version") != 2:
             raise ValueError("Rebuild the current dossier with matching schema versions before publishing")
-        actual = {
-            f.name: hashlib.sha256(f.read_bytes()).hexdigest()
-            for f in lab_summaries_dir.iterdir()
-            if f.is_file() and f.suffix in (".md", ".json", ".jsonl") and f.name != "lab_summary_manifest.json"
-        }
+        actual = checked_artifacts.copy()
+        actual.pop("lab_summary_manifest.json", None)
         if (manifest.get("validated_files") != actual or len(manifest.get("steps", [])) != 3
                 or manifest.get("overall_status") not in {"completed", "partial"}
                 or any(step.get("validation_status") != "pass" for step in manifest["steps"])):
@@ -1445,7 +1434,9 @@ def build(lab_summaries_dir: Path) -> Path:
     report_dir = report_dir_for_lab_summaries(lab_summaries_dir, profile, manifest)
     artifacts_dir = report_dir / "artifacts"
     assets_dir = report_dir / "assets"
-    copy_artifacts(lab_summaries_dir, artifacts_dir)
+    artifacts_dir.mkdir(parents=True)
+    for name in checked_artifacts:
+        shutil.copyfile(lab_summaries_dir / name, artifacts_dir / name)
     write_text(assets_dir / "styles.css", styles())
     write_text(report_dir / "report.md", report_md)
 
@@ -1466,6 +1457,7 @@ def build(lab_summaries_dir: Path) -> Path:
         all_pubs=all_pubs,
         pi_name=pi_name,
         curated_map=curated_map,
+        checked_artifacts=checked_artifacts,
     )
     write_text(report_dir / "report.html", html_doc)
 

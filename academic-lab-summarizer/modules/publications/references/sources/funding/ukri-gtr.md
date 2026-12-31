@@ -2,6 +2,8 @@
 
 Covers active and historical UK Research and Innovation (**UKRI**) grants across **MRC** (Medical Research Council), **BBSRC** (Biotechnology and Biological Sciences), **EPSRC**, **ESRC**, and **UKRI Future Leaders Fellowships**.
 
+Follow [Privacy before every request](../../../../../SKILL.md#privacy-before-every-request) and the [funding privacy rules](README.md#privacy). Use only the minimum public PI, institution or award details.
+
 ## Base URL
 
 ```text
@@ -18,7 +20,7 @@ https://gtr.ukri.org/gtr/api/
 ### 1. Search Persons by PI Name
 
 ```bash
-curl -s --get "https://gtr.ukri.org/gtr/api/persons" \
+curl -q -s --get "https://gtr.ukri.org/gtr/api/persons" \
   -H "Accept: application/vnd.rcuk.gtr.json-v7" \
   --data-urlencode "q=Jane Doe" \
   --data-urlencode "s=20"
@@ -29,14 +31,14 @@ Match `firstName` + `surname` and inspect linked organisation to disambiguate sa
 ### 2. Fetch Projects for the Person
 
 ```bash
-curl -s "https://gtr.ukri.org/gtr/api/persons/{person_id}/projects" \
+curl -q -s "https://gtr.ukri.org/gtr/api/persons/{person_id}/projects" \
   -H "Accept: application/vnd.rcuk.gtr.json-v7"
 ```
 
 Or search projects directly:
 
 ```bash
-curl -s --get "https://gtr.ukri.org/gtr/api/projects" \
+curl -q -s --get "https://gtr.ukri.org/gtr/api/projects" \
   -H "Accept: application/vnd.rcuk.gtr.json-v7" \
   --data-urlencode "q=Jane Doe Example University" \
   --data-urlencode "s=25"

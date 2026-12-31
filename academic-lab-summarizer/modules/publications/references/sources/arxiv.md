@@ -14,7 +14,7 @@ https://export.arxiv.org/api/query
 
 ## Authentication
 
-None required. Fully public.
+Follow [Privacy before every request](../../../../SKILL.md#privacy-before-every-request). Use anonymous public access. Search only by public PI name, field and dates.
 
 ## Rate Limits
 
@@ -25,7 +25,7 @@ None required. Fully public.
 ## Lab Retrieval Recipe (author + date range)
 
 ```bash
-curl -s --get "https://export.arxiv.org/api/query" \
+curl -q -s --get "https://export.arxiv.org/api/query" \
   --data-urlencode 'search_query=au:"Jane Doe" AND submittedDate:[202001010000 TO 202612312359]' \
   --data-urlencode "sortBy=submittedDate" --data-urlencode "sortOrder=descending" \
   --data-urlencode "max_results=100"

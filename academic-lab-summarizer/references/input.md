@@ -1,5 +1,11 @@
 # One group per workspace
 
+## Safe inputs
+
+Follow [Privacy before every request](../SKILL.md#privacy-before-every-request) before visiting the first URL. Use public information about the target only. Even a login, email or key explicitly approved for a lookup must stay out of inputs, logs and reports. When resuming, use a separate clean working copy if older material contains private data. Keep unrelated notes outside it.
+
+The offline checks reject common user or applicant fields, contact parameters, credentials and email addresses in queries. They cannot decide who a free-text name refers to or control an external tool. Inspect each request before sending it. If a source asks for personal data, skip it by default. Continue with public sources and explain the gap.
+
 ## Identity
 
 Create `<private workspace>/lab_summaries/<lab_id>/lab_summary_input.json`. Keep `lab_id` stable and identical to its directory name. Use the same folder throughout an investigation. The example below matches the two collection guides. It is fictional. Use actual verified facts in live work.
@@ -30,6 +36,7 @@ Use `python3 "$cli" "$out" --check` from [the workflow](../SKILL.md) at any poin
 
 | Observation | Next action |
 |---|---|
+| Privacy check | Stop. Inspect the named file locally. Use a clean public URL or excerpt and remove private fields from the working copy. Never paste blocked content into chat, logs or a new query. Recheck before continuing. |
 | Wrong PI or directory ID | Stop. Find the correct workspace. Never change foreign records to force a match. |
 | Missing input or invalid JSON | Use the named file and line. JSONL is one object per line without enclosing brackets or Markdown fences. |
 | No research prose | Follow the explicit gap example in the [site guide](../modules/site/guide.md). |

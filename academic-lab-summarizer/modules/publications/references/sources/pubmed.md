@@ -2,57 +2,25 @@
 
 > Adapted from the `paper-lookup` skill ([K-Dense-AI/scientific-agent-skills](https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/paper-lookup), MIT License, © K-Dense Inc.), specialized for lab publication profiling: find a biomedical lab's papers by PI name + affiliation + date range via NCBI E-utilities.
 
-**Tiered policy role:** Tier 1, `conditional_primary`. **Required** when `biomedical_relevant: true` (biomedical, clinical, life-science, neuroscience labs) — must be attempted even when other Tier 1 sources already produced sufficient results; a `no_results` outcome must be recorded and surfaced in audit warnings.
+**Tiered policy role:** Tier 1, `conditional_primary`. When `biomedical_relevant: true`, check available public PubMed records even if other sources succeeded. A privacy skip leaves coverage unknown. Use `no_results` only for a completed empty search.
 
-## Base URL
+## Access and privacy
 
-```
-https://eutils.ncbi.nlm.nih.gov/entrez/eutils/
-```
+Follow [Privacy before every request](../../../../SKILL.md#privacy-before-every-request). Prefer anonymous public PubMed pages. Search with only the public PI name, affiliation, dates or publication identifiers. Never sign in or load stored keys or account data.
 
-## Authentication
-
-- **API key optional** but recommended. Without: 3 req/sec. With (`&api_key=$NCBI_API_KEY`): 10 req/sec.
-- Register at https://www.ncbi.nlm.nih.gov/account/settings/
-- Include `&tool=academic_lab_summarizer&email=you@example.com` on all requests.
+Use E-utilities only when its access conditions can be met. If a contact address or credential is required, skip that route unless the user explicitly approves the exact value for NCBI, this task and this purpose in the current request. Never invent a contact. Keep identifying values out of request logs, errors and saved links. If no permitted PubMed route is available, log `skipped` with a privacy reason and try public publisher pages.
 
 ## Rate Limits
 
-- 3 req/sec without key, 10 with.
-- Repo policy applies: minimum 1s delay, exponential backoff on 429/503, skip after 3 consecutive failures, 60s per-source window.
+Use a minimum 1s delay and exponential backoff on 429/503. Stop after 3 consecutive failures or 60s per source.
 
-## Lab Retrieval Recipe (esearch → esummary → efetch)
+## E-utilities retrieval when permitted
 
-1. **Search for PMIDs** — PI surname + initials as author, institution as affiliation, publication-date range:
+Use `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/` with `db=pubmed`.
 
-```bash
-curl -s --get "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi" \
-  --data-urlencode "db=pubmed" \
-  --data-urlencode "term=Doe J[au] AND Example University[ad] AND 2020:2026[pdat]" \
-  --data-urlencode "retmode=json" --data-urlencode "retmax=200" --data-urlencode "sort=pub_date"
-```
-
-Response: `esearchresult.count` (total — record it for count reconciliation) and `esearchresult.idlist` (PMIDs).
-
-2. **Batch summaries** for the id list (comma-separated, up to 10,000 ids in one call):
-
-```bash
-curl -s --get "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi" \
-  --data-urlencode "db=pubmed" --data-urlencode "id=PMID_EXAMPLE_0,PMID_EXAMPLE_1" \
-  --data-urlencode "retmode=json"
-```
-
-Fields used: `uid`, `title`, `authors`, `pubdate`, `source`, `fulljournalname`, `elocationid` (DOI), `articleids`, `pubtype`.
-
-3. **Abstracts** via eFetch (plain text; labeled sections flattened):
-
-```bash
-curl -s --get "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi" \
-  --data-urlencode "db=pubmed" --data-urlencode "id=PMID_EXAMPLE_0" \
-  --data-urlencode "rettype=abstract" --data-urlencode "retmode=text"
-```
-
-Batch multiple PMIDs in one `id` list. `retmode=xml` returns full PubMed XML (citation + abstract + `<GrantList>` funding acknowledgments + MeSH) — use `curl` and parse raw bytes; do not use a summarizing fetch tool for XML. Extract `<GrantList><Grant>` elements (`<Agency>`, `<GrantID>`, `<Country>`) into `funding_acknowledgments` whenever present.
+1. **Search** by PI surname and initials, affiliation and publication dates. For JSON, read `esearchresult.count` for count reconciliation and `esearchresult.idlist` for PMIDs.
+2. **Batch summaries** by comma-separated PMID list. Use `uid`, `title`, `authors`, `pubdate`, `source`, `fulljournalname`, `elocationid`, `articleids` and `pubtype`.
+3. **Fetch abstracts** by PMID. Use `rettype=abstract` and `retmode=text` for plain text. For funding acknowledgments, parse the raw `retmode=xml` response and map `<GrantList><Grant>` elements as below. Remove contact details from affiliation text before saving.
 
 ## Search Syntax Tips
 
@@ -90,7 +58,7 @@ Batch multiple PMIDs in one `id` list. `retmode=xml` returns full PubMed XML (ci
 ## Errors and Hazards
 
 - `{"error": "API rate limit exceeded"}` / HTTP 429 — back off per policy.
-- HTTP 400: malformed `term` — check field tags and quoting; always pass the query via `--data-urlencode`.
+- HTTP 400 — check field tags, quoting and URL encoding of `term`.
 - `count` is a string, not an integer.
 - eSummary `elocationid` may be empty for older records; check `articleids` for a DOI before concluding none exists.
 

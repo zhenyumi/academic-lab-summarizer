@@ -2,6 +2,8 @@
 
 Use this module after collecting evidence for **one group**. It reads local files. Gather missing facts with the [site](../site/guide.md) and [publication](../publications/guide.md) modules. Store records outside the repository. Keep credentials, private notes and unrelated personal details out of all evidence and report files.
 
+Apply [Privacy before every request](../../SKILL.md#privacy-before-every-request) to follow-up checks. Describe what a reader could ask or how a public posting says to apply. Never send a question, test a contact route, submit a form or share the report externally. Before delivery inspect the report and its evidence files for private fields, credentials and tracking links.
+
 ## Build and inspect
 
 Use the paths and build command from the [main workflow](../../SKILL.md). Start this review after a successful build. A `partial` result permits a report with explicit gaps. Check each warning before delivery.

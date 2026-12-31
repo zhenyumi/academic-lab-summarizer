@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import subprocess
 import sys
 from pathlib import Path
 
+from privacy import MANIFEST, check_workspace, snapshot
 from select_disciplines import select
 from validate_lab_summary_manifest import EXPECTED_ARTIFACTS, validate_manifest
 
@@ -45,6 +45,8 @@ def run_workflow(folder: Path, prepare=None) -> dict:
     Standalone checks and finalization supply no callback. All three validators
     still run, and a failed step prevents every subsequent step from starting.
     """
+    if not prepare:
+        check_workspace(folder)
     inputs = read_json(folder / "lab_summary_input.json")
     lab_id = inputs["lab_id"]
     manifest = {key: inputs.get(key, "") for key in ("lab_id", "lab_name", "pi_name", "institution", "lab_url")}
@@ -88,11 +90,9 @@ def run_workflow(folder: Path, prepare=None) -> dict:
             manifest["overall_status"] = "failed"
 
     if not failure:
-        manifest["validated_files"] = {
-            f.name: hashlib.sha256(f.read_bytes()).hexdigest()
-            for f in folder.iterdir()
-            if f.is_file() and f.suffix in (".md", ".json", ".jsonl") and f.name != "lab_summary_manifest.json"
-        }
+        files = snapshot(folder)
+        files.pop(MANIFEST, None)
+        manifest["validated_files"] = files
         issues = validate_manifest(manifest)
         if issues:
             raise ValueError("Invalid workflow manifest: " + ", ".join(issues))

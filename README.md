@@ -16,6 +16,12 @@ Verify openings and funding, cite the evidence and explain any gaps.
 
 The agent visits public sources. Local scripts check the records and produce Markdown, HTML and a version index. Keep each lab's working files outside the repository. The workflow does not rank labs or collect applicant profiles.
 
+## Privacy
+
+Only public target details belong in queries. The agent must never independently use the user's identity, email, affiliation, CV, preferences, chat history or signed-in accounts. It cannot contact people, submit applications or publish reports. Skip sources requiring identification unless the user explicitly authorizes the exact value for that service and purpose in the current task.
+
+The agent checks requests before sending them. Offline checks catch common private fields, email queries and credential-bearing links. They cannot identify every person in free text or control external tools. See the [privacy rules](academic-lab-summarizer/SKILL.md#privacy-before-every-request).
+
 ## Try a fictional example offline
 
 Run from the repository root. The command prints the report and index paths.

@@ -2,14 +2,16 @@
 
 Use this reference for **non-US/UK/EU national funders**, **private foundations**, **intramural/institutional funding**, **industry partnerships**, and **universal global fallbacks** when a dedicated national grant API is unavailable or non-English.
 
-## 1. Universal Global Baseline (Works Everywhere, Active + Historical)
+Follow [Privacy before every request](../../../../../SKILL.md#privacy-before-every-request) and the [funding privacy rules](README.md#privacy). Use only the minimum public PI, institution or award details.
 
-Even when a country's grant portal has no open JSON API, **three sources already in the workflow** capture historical and recent grants globally:
+## 1. Publication acknowledgments
+
+Use available records from permitted publication searches. Follow each source's access rules before additional queries.
 
 1. **OpenAlex** records funders and awards on works. See [field mapping](../openalex.md) for how to retain publication acknowledgments without claiming grants.
    - Tip: Querying OpenAlex works with `select=publication_year,funders,awards` across a wider window (e.g., 10 years) reveals a PI's long-term funding consistency and whether major funders recur.
-2. **PubMed `<GrantList>`** (`references/sources/pubmed.md`): XML `efetch` includes `<Agency>`, `<GrantID>`, and `<Country>`.
-3. **Crossref `funder[]`** (`references/sources/crossref.md`): Returns publisher-deposited `DOI`, `name`, and `award[]` array on DOI lookups.
+2. [PubMed](../pubmed.md) XML can include `<Agency>`, `<GrantID>` and `<Country>` in `<GrantList>`.
+3. [Crossref](../crossref.md) DOI metadata can include the publisher-deposited `DOI`, `name` and `award[]` within `funder[]`.
 
 Record publication-derived funding acknowledgments in `publication_candidates.jsonl` (`funding_acknowledgments`) and optionally summarize major recurring awards in `funding_records.jsonl` with `funding_type: "publication_acknowledgment"` and `status: "unknown"` (unless start/end dates are independently verified).
 
@@ -31,7 +33,7 @@ When the PI is in one of these regions, check the corresponding public database 
 *Example — Australian ARC Grants JSON API (public, no key):*
 
 ```bash
-curl -s --get "https://dataportal.arc.gov.au/NCGP/API/grants" \
+curl -q -s --get "https://dataportal.arc.gov.au/NCGP/API/grants" \
   --data-urlencode "filter=Jane Doe" \
   --data-urlencode "page[size]=20"
 ```
