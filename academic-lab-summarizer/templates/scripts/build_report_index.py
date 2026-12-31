@@ -62,6 +62,9 @@ def scan_lab_summary_reports(reports_dir: Path) -> list[dict[str, Any]]:
             "postdoc_position_signal": data.get("postdoc_position_signal", ""),
             "active_funding_count": data.get("active_funding_count"),
             "senior_author_count": data.get("senior_author_count"),
+            "as_of": data.get("as_of"),
+            "publication_coverage": data.get("publication_coverage"),
+            "funding_coverage": data.get("funding_coverage"),
             "created_at": data.get("created_at", ""),
         })
     return results
@@ -104,15 +107,21 @@ def render_items(items: list[dict[str, Any]]) -> str:
             details.append(f"PI: {e(r['pi_name'])}")
         if r.get("postdoc_position_signal"):
             details.append(f"Postdoc: {e(r['postdoc_position_signal'])}")
-        if r.get("active_funding_count") not in ("", None):
+        if r.get("as_of"):
+            details.append(f"As of {e(r['as_of'])}")
+        if r.get("publication_coverage"):
+            details.append(f"Publication coverage · {e(r['publication_coverage'])}")
+        if r.get("funding_coverage") in ("no_results", "not_searched"):
+            details.append("Funding search · " + e(r["funding_coverage"].replace("_", " ")))
+        elif r.get("active_funding_count") not in ("", None):
             details.append(f"Active grants: {e(r['active_funding_count'])}")
-        if r.get("senior_author_count") not in ("", None):
-            details.append(f"Senior-author pubs: {e(r['senior_author_count'])}")
+        if r.get("senior_author_count") or r.get("publication_coverage") == "complete":
+            details.append(f"Last or corresponding author · {e(r['senior_author_count'])}")
         if r.get("warnings_count") not in ("", None):
             details.append(f"{e(r['warnings_count'])} warnings")
         details.append(e(r.get("id", "")))
         assessment = (
-            f'<span class="assessment">{e(r.get("overall_assessment", ""))}</span>'
+            f'<span class="assessment">Evidence · {e(r.get("overall_assessment", "").replace("_profile", ""))}</span>'
             if r.get("overall_assessment") else ""
         )
         html_items += f"""

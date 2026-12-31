@@ -39,6 +39,23 @@ class TestLabSummaryHtmlRendering(unittest.TestCase):
                 asset_prefix="",
             )
 
+    def test_career_coverage_questions_and_links(self):
+        result = self.render({
+            "as_of": "2031-01-01", "lab_url": "javascript:alert(1)",
+            "publication_coverage": "partial", "follow_up_questions": ["Which project is recruiting?"],
+            "pi_career": [{"stage": "postdoc", "mentor": "Example Mentor", "institution": "Example <Group>"}],
+            "publication_trajectory": {"team_only": [{"year": 2029, "title": "Example team work",
+                "quote": "Reviewed contribution", "source_url": "https://example.org/team"}]},
+            "methods_and_models": {"items": [{"name": "Technique", "quote": "Technique",
+                "verified": False, "ownership": "unknown"}]},
+            "funding_summary": {"coverage": "not_searched"},
+        })
+        for text in ("Example Mentor", "Example &lt;Group&gt;", "Which project is recruiting?",
+                     "Current-group output remains unknown", "Unverified mention", "Not searched",
+                     "https://example.org/team", "Team work without PI authorship"):
+            self.assertIn(text, result)
+        self.assertNotIn('href="javascript:', result)
+
     def test_important_publication_shows_evidence_level_and_source(self) -> None:
         html = self.render({
             "lab_name": "Example Lab",

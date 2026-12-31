@@ -9,10 +9,10 @@
 ```json
 {
   "lab_id": "example-lab-001",
-  "lab_name": "Doe Neural Development Lab",
+  "lab_name": "Doe Example Lab",
   "pi_name": "Jane Doe",
   "institution": "Example University",
-  "lab_url": "https://example.edu/doe-lab",
+  "lab_url": "https://example.org/doe-lab",
   "input_mode": "from_lab_url"
 }
 ```
@@ -28,15 +28,15 @@
 ### Optional Fields
 
 - `input_mode`: `from_lab_url`.
-- `extra_urls`: Array of additional http(s) URLs to inspect alongside `lab_url` (e.g., university HR job postings, faculty profile pages, Nature Careers listings).
+- `extra_urls`: Array of additional http(s) URLs to inspect alongside `lab_url` (e.g., university HR job postings, faculty profile pages, public job boards listings).
 
 ## Output: `lab_site_plan.json`
 
 ```json
 {
-  "lab_url": "https://example.edu/doe-lab",
-  "allowed_domains": ["example.edu"],
-  "entry_urls": ["https://example.edu/doe-lab"],
+  "lab_url": "https://example.org/doe-lab",
+  "allowed_domains": ["example.org"],
+  "entry_urls": ["https://example.org/doe-lab"],
   "crawl_limits": {
     "max_pages": 30,
     "max_depth": 2,
@@ -67,14 +67,14 @@ One JSON object per line representing a fetched page from the lab site:
 ```json
 {
   "page_id": 1,
-  "url": "https://example.edu/doe-lab",
+  "url": "https://example.org/doe-lab",
   "depth": 0,
   "status_code": 200,
-  "title": "Doe Neural Development Lab",
+  "title": "Doe Example Lab",
   "text_length": 3420,
   "links": [
-    "https://example.edu/doe-lab/people",
-    "https://example.edu/doe-lab/publications"
+    "https://example.org/doe-lab/people",
+    "https://example.org/doe-lab/publications"
   ],
   "fetched_at": "2026-05-15T10:30:00Z"
 }
@@ -102,7 +102,7 @@ One JSON object per line:
 {
   "evidence_id": 1,
   "lab_id": "example-lab-001",
-  "source_url": "https://example.edu/doe-lab",
+  "source_url": "https://example.org/doe-lab",
   "snippet": "The Doe Lab studies neural crest cell migration in zebrafish.",
   "claim_type": "research_direction",
   "evidence_quality": "research_description",

@@ -167,6 +167,8 @@ Verify the PI separately from the current lab. Check the full name and author-sp
 
 Preserve `research_stage`, `lab_contribution` and optional `methods` on source rows. Keep verified doctoral, postdoctoral and previous-lab work in the curated history, outside group counts. For `cross_stage`, require explicit evidence of the current group's role. Compare publication and preprint dates against `current_lab_start` when known. Never treat a later journal date as proof of current ownership. See the contract for accepted values and review rules.
 
+Label checked, complete author lists with `match_evidence.authors_complete`. Exclude a missing PI from authorship while keeping initials and incomplete lists unresolved. A reviewed current team contribution can be displayed separately when the source includes both `team_contribution_url` and `team_contribution_quote` in `match_evidence`. See the contract for complete requirements. This never gives PI authorship credit.
+
 ## Date Handling
 
 Publication dates must distinguish:

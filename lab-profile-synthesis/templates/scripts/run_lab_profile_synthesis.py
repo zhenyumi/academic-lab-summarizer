@@ -15,6 +15,7 @@ No network calls. Copy into <run>/tools/ and adapt for real runs.
 """
 
 import argparse
+import runpy
 from datetime import date, datetime
 import json
 import re
@@ -602,10 +603,18 @@ def extract_publication_trajectory(
     for theme in themes.get("themes", themes.get("research_themes", [])):
         for pid in theme.get("supporting_publications", []):
             by_paper.setdefault(pid, []).append(theme.get("name") or theme.get("theme") or "Unlabeled")
-    years, prior, preprints = {}, [], []
+    years, prior, preprints, team_only = {}, [], [], []
     counts = dict(led=0, co_led=0, collaboration=0, unknown=0)
     senior_count = 0
     for c in curated_list(curated):
+        if c.get("team_only") is True and c.get("match_tier") == "rejected":
+            evidence = c.get("match_evidence", {})
+            team_only.append({
+                "title": c["title"], "year": c.get("year"), "lab_contribution": c.get("lab_contribution"),
+                "source_url": evidence.get("team_contribution_url"),
+                "quote": evidence.get("team_contribution_quote"),
+            })
+            continue
         if c.get("author_identity") == "confirmed" and c.get("research_stage") in _PAST_STAGES | {"cross_stage"}:
             prior.append({k: c.get(k) for k in (
                 "candidate_id", "title", "year", "research_stage", "source_url", "doi",
@@ -640,6 +649,7 @@ def extract_publication_trajectory(
         "yearly_counts": {str(y): years[y]["count"] for y in sorted(years)},
         "evolution": [years[y] for y in sorted(years)], "contribution_counts": counts,
         "prior_work": sorted(prior, key=lambda row: row.get("year") or 0),
+        "team_only": team_only,
         "total_confirmed_likely": total, "senior_author_count": senior_count,
         "senior_author_ratio": round(senior_count / total, 2) if total else None,
         "recent_preprints_count": len(preprints),
@@ -1419,7 +1429,29 @@ def build_report(
     position_signals: dict,
     fit_assessment: dict,
     lab_profile: dict,
+    site_evidence: list[dict] | None = None,
 ) -> str:
+    shared = runpy.run_path(str(Path(__file__).with_name("dossier_sections.py")))
+    sections = shared["sections"](lab_profile, position_signals.get("signals", []))
+    sources = {f'site:{row["evidence_id"]}': row.get("source_url") for row in site_evidence or []}
+    sources.update({f'pub:{row.get("candidate_id")}': row.get("source_url") for row in curated_list(curated)})
+
+    def link(label, url):
+        url = shared["web_url"](url)
+        return f"[{label}](<{url}>)" if url else label
+
+    def append_section(key):
+        title, rows, empty = sections[key]
+        lines.append(f"\n## {title}\n")
+        if not rows:
+            lines.append(empty + "\n")
+        for heading, body, refs, urls in rows:
+            links = [link(ref, sources.get(ref)) for ref in refs]
+            links += [link("Source", url) for url in urls if url not in [sources.get(r) for r in refs]]
+            detail = f" — {body}" if body else ""
+            lines.append((f"- **{heading}**{detail} " + " ".join(links)).rstrip())
+        lines.append("")
+
     lines = []
     lines.append(f"# Lab Profile: {lab_name}\n")
     pi_line = f"## PI: {pi_name}"
@@ -1432,14 +1464,18 @@ def build_report(
     if lab_profile.get("research_summary"):
         lines.append(f"{lab_profile['research_summary']}\n")
 
+    lines.append(f"Evidence as of {lab_profile.get('as_of', 'unknown')}\n")
+    append_section("coverage")
+    append_section("career")
+    append_section("trajectory")
     lines.append("## Research Themes\n")
     for theme in lab_profile.get("research_themes", []):
-        refs_str = ", ".join(theme.get("evidence_refs", []))
+        refs_str = ", ".join(link(ref, sources.get(ref)) for ref in theme.get("evidence_refs", []))
         lines.append(f"**{theme['theme']}** ({theme.get('confidence', 'medium')} confidence)")
         desc = theme.get("description", "")
         if desc:
             lines.append(f"{desc}")
-        lines.append(f"Evidence: [{refs_str}]\n")
+        lines.append(f"Evidence: {refs_str}\n")
 
     lines.append("## Important Recent Publications (Last 3-5 Years)\n")
     important = lab_profile.get("important_publications", [])
@@ -1447,6 +1483,11 @@ def build_report(
         for pub in important:
             pub_type = pub.get("publication_type", "unknown")
             lines.append(f"- **{pub['title']}** ({pub.get('year', '?')}) [{pub_type}, {pub.get('match_tier', '?')}]")
+            source = pub.get("summary_source") or {}
+            lines.append("  - " + link(pub.get("evidence_level", "Source"), source.get("source_url")))
+            lines.append(f"  - Stage {pub.get('research_stage', 'unknown')} · Group contribution {pub.get('lab_contribution', 'unknown')}")
+            if pub.get("repair_hint"):
+                lines.append(f"  - Follow-up — {pub['repair_hint']}")
             if pub.get("venue"):
                 lines.append(f"  - Venue: {pub['venue']}")
             ov = pub.get("publication_overview", {})
@@ -1481,90 +1522,31 @@ def build_report(
         lines.append("### Peer-reviewed\n")
         for i, c in enumerate(peer_reviewed, 1):
             venue = c.get("venue") or c.get("source_db", "")
-            lines.append(f"{i}. {c.get('title', 'Untitled')} ({c.get('year', '?')}, {venue}) [{c.get('match_tier', '?')}]\n")
+            lines.append(f"{i}. {link(c.get('title', 'Untitled'), c.get('source_url'))} ({c.get('year', '?')}, {venue}) [{c.get('match_tier', '?')}]\n")
 
     if preprints:
         lines.append("### Preprints\n")
         for i, c in enumerate(preprints, 1):
-            lines.append(f"{i}. {c.get('title', 'Untitled')} ({c.get('year', '?')}, preprint) [{c.get('match_tier', '?')}]\n")
+            lines.append(f"{i}. {link(c.get('title', 'Untitled'), c.get('source_url'))} ({c.get('year', '?')}, preprint) [{c.get('match_tier', '?')}]\n")
 
     if ambiguous:
         lines.append("### Excluded\n")
         for c in ambiguous:
             lines.append(f"- {c.get('title', 'Untitled')} ({c.get('year', '?')}) — ambiguous match, excluded from research summaries\n")
 
-    lines.append("## Position Signals\n")
-    if position_signals.get("signals"):
-        lines.append("| Strength | Type | Details | Evidence |\n")
-        lines.append("|---|---|---|---|\n")
-        for sig in position_signals["signals"]:
-            refs = ", ".join(sig.get("evidence_refs", []))
-            lines.append(f"| {sig['signal_strength']} | {sig.get('position_category', 'unknown')} | {sig.get('details', '')[:80]} | [{refs}] |\n")
-    else:
-        lines.append("No position signals found.\n")
+    for key in ("positions", "team", "methods", "funding"):
+        append_section(key)
 
     lines.append("\n## Lab Summary Assessment\n")
-    lines.append("| Dimension | Assessment | Confidence | Evidence |\n")
-    lines.append("|---|---|---|---|\n")
+    lines.append("| Dimension | Assessment | Confidence | Evidence |")
+    lines.append("|---|---|---|---|")
     for dim in fit_assessment.get("dimensions", []):
         refs = ", ".join(dim.get("evidence_refs", [])) or "—"
-        lines.append(f"| {dim['dimension']} | {dim.get('assessment', '')[:80]} | {dim['confidence']} | [{refs}] |\n")
+        lines.append(f"| {dim['dimension']} | {dim.get('assessment', '').replace('|', '&#124;')} | {dim['confidence']} | [{refs}] |")
 
-    lines.append(f"\n**Overall assessment: {lab_profile.get('overall_assessment', 'unknown')}** ({lab_profile.get('evidence_summary', {}).get('weak_evidence_ratio', 0)} weak evidence ratio)\n")
+    lines.append(f"\n**Evidence coverage — {lab_profile.get('overall_assessment', 'unknown')}** ({lab_profile.get('evidence_summary', {}).get('weak_evidence_ratio', 0)} weak evidence ratio)\n")
 
-    traj = lab_profile.get("publication_trajectory", {})
-    team = lab_profile.get("team_summary", {})
-    if traj.get("yearly_counts") or team.get("total_current_observed") or team.get("alumni_count"):
-        lines.append("\n### Trajectory & Team\n")
-        if traj.get("yearly_counts"):
-            yr_str = ", ".join(f"{y}: {cnt}" for y, cnt in traj["yearly_counts"].items())
-            lines.append(
-                f"- Senior-author publications: {traj.get('senior_author_count', 0)}/{traj.get('total_confirmed_likely', 0)} "
-                f"({int(traj.get('senior_author_ratio', 0) * 100)}%); yearly counts: {yr_str}\n"
-            )
-        if team.get("total_current_observed"):
-            lines.append(
-                f"- Observed current members: {team['total_current_observed']} "
-                f"(postdocs: {team['postdocs']}, PhD students: {team['phd_students']}, staff: {team['research_staff']})\n"
-            )
-        if team.get("alumni_count"):
-            lines.append(f"- Observed alumni records: {team['alumni_count']}\n")
-
-    methods_dim = next((d for d in fit_assessment.get("dimensions", []) if d.get("dimension") == "methods_and_approaches"), None)
-    mm = lab_profile.get("methods_and_models", {})
-    lines.append("\n## Methods and Approaches\n")
-    if mm.get("model_systems") or mm.get("core_techniques"):
-        if mm.get("model_systems"):
-            lines.append(f"- **Model systems**: {', '.join(mm['model_systems'])}\n")
-        if mm.get("core_techniques"):
-            lines.append(f"- **Core techniques**: {', '.join(mm['core_techniques'])}\n")
-    elif methods_dim:
-        refs = ", ".join(methods_dim.get("evidence_refs", [])) or "—"
-        lines.append(f"{methods_dim.get('assessment', 'No method information available.')} [{refs}]\n")
-    else:
-        lines.append("No method information available.\n")
-
-    funding_dim = next((d for d in fit_assessment.get("dimensions", []) if d.get("dimension") == "funding_indicators"), None)
-    fs = lab_profile.get("funding_summary", {})
-    lines.append("\n## Funding/Resource Indicators\n")
-    if fs.get("has_any_funding"):
-        for g in fs.get("active_grants", []):
-            lines.append(f"- **[Active]** {g.get('funder', '')} {g.get('award_id', '')}: {g.get('title', '')} ({g.get('start_date', '?')} – {g.get('end_date', '?')})\n")
-        for g in fs.get("non_grant_support", []):
-            lines.append(f"- **[{g.get('funding_type', 'support')}]** {g.get('funder', '')}: {g.get('title', '')}\n")
-        for g in fs.get("historical_grants", []):
-            lines.append(f"- **[Historical]** {g.get('funder', '')} {g.get('award_id', '')}: {g.get('title', '')} ({g.get('start_date', '?')} – {g.get('end_date', '?')})\n")
-        for sf in fs.get("site_funding_signals", []):
-            lines.append(f"- **[Site signal]** {sf.get('snippet', '')} [{sf.get('evidence_ref', '')}]\n")
-        for pf in fs.get("publication_acknowledged_funders", [])[:8]:
-            yrs = ", ".join(str(y) for y in pf.get("years", []))
-            lines.append(f"- **[Publication ack]** {pf.get('funder', '')}" + (f" ({yrs})" if yrs else "") + "\n")
-    elif funding_dim:
-        refs = ", ".join(funding_dim.get("evidence_refs", [])) or "—"
-        lines.append(f"{funding_dim.get('assessment', 'No funding/resource information available.')} [{refs}]\n")
-    else:
-        lines.append("No funding/resource information available.\n")
-
+    append_section("questions")
     lines.append("\n## Limitations\n")
     for lim in lab_profile.get("limitations", []):
         lines.append(f"- {lim}\n")
@@ -1758,6 +1740,7 @@ def main() -> int:
         "discipline_context": discipline or {
             "lab_id": lab_id, "guides": [], "warnings": ["No discipline context supplied."]},
         "publication_coverage": coverage,
+        "publication_sources": publication_audit.get("source_status", {}).get("sources", []),
     })
     if not (lab_profile["confirmed_publication_count"] or lab_profile["likely_publication_count"]):
         lab_profile["limitations"].append(
@@ -1777,7 +1760,7 @@ def main() -> int:
         questions.append("What career paths have former trainees pursued?")
     lab_profile["follow_up_questions"] = questions
     report = build_report(lab_name, pi_name, institution, curated, themes,
-                          position_signals, fit_assessment, lab_profile)
+                          position_signals, fit_assessment, lab_profile, site_evidence)
     audit = build_audit(lab_id, site_evidence, pub_evidence, curated, themes,
                         position_signals, fit_assessment, lab_profile)
 

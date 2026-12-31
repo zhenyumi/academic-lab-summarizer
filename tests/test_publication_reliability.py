@@ -66,6 +66,72 @@ class PublicationReliability(unittest.TestCase):
             self.assertEqual(classify(row)["match_tier"], "ambiguous")
         self.assertEqual(classify(paper(authors=["Al, Wren"]))["match_tier"], "confirmed")
 
+    def test_complete_list_rejects_absent_pi_but_keeps_compatible_initials(self):
+        absent = paper(authors=["Alice Example"])
+        absent["match_evidence"]["authors_complete"] = True
+        self.assertEqual(classify(absent)["author_identity"], "rejected")
+        self.assertEqual(classify(dict(absent, authors=["W. Al"]))["match_tier"], "ambiguous")
+        self.assertEqual(classify(dict(absent, authors=["Al W"]))["match_tier"], "ambiguous")
+        absent["match_evidence"]["authors_truncated"] = True
+        self.assertEqual(classify(absent)["match_tier"], "ambiguous")
+        absent["match_evidence"]["authors_truncated"] = False
+        for field, value in (("verified_alias", "Alice Example"), ("orcid_match", "confirmed")):
+            verified = dict(absent, match_evidence={**absent["match_evidence"], field: value})
+            self.assertEqual(classify(verified)["match_tier"], "confirmed")
+        # An affirmative duplicate cannot silently erase the complete list.
+        self.execute([absent, paper(2, source_db="pubmed", doi=absent["doi"])])
+        merged = self.read("publications.curated.json")["publications"][0]
+        self.assertEqual(merged["author_identity"], "rejected")
+
+    def test_reviewed_team_contribution_has_no_pi_credit(self):
+        row = paper(authors=["Alice Example"], reviewed=True, lab_contribution="collaboration",
+                    research_stage="current_lab", match_evidence={
+                        "authors_complete": True, "pi_name_match": False,
+                        "team_contribution_url": "https://example.org/contributions",
+                        "team_contribution_quote": "Example Lab supplied the synthetic data.",
+                    })
+        result = self.execute([row])
+        self.assertEqual(result["metrics"]["confirmed"], 0)
+        self.assertEqual(result["metrics"]["peer_reviewed"], 0)
+        curated = self.read("publications.curated.json")
+        team = curated["publications"][0]
+        self.assertTrue(team["team_only"])
+        self.assertEqual(team["author_identity"], "rejected")
+        self.assertEqual(team["match_tier"], "rejected")
+        self.assertFalse(team["pi_is_senior_author"])
+        self.assertEqual(team["match_evidence"], row["match_evidence"])
+        team["match_evidence"]["team_contribution_quote"] = "Edited without source support"
+        (self.d / "publications.curated.json").write_text(json.dumps(curated))
+        self.assertTrue(any("team_only" in e for e in validator.validate_dir(self.d)))
+
+    def test_team_only_cannot_be_forged_or_assembled_from_incomplete_evidence(self):
+        row = paper(authors=["Alice Example"], team_only=True, reviewed=True, lab_contribution="led",
+                    research_stage="current_lab", match_evidence={
+                        "authors_complete": True, "team_contribution_url": "https://example.org/contributions",
+                        "team_contribution_quote": "Example Lab supplied the synthetic data.",
+                    })
+        for updated in ({"reviewed": False}, {"authors": ["Wren Al"]}, {"authors": ["W. Al"]},
+                        {"research_stage": "postdoc"}, {"lab_contribution": "unknown"}):
+            self.assertFalse(classify({**row, **updated}).get("team_only"))
+        for field, value in (("team_contribution_url", "file:///no"), ("team_contribution_url", "https://"),
+                             ("team_contribution_quote", "  "), ("authors_complete", False),
+                             ("authors_truncated", True), ("orcid_match", "confirmed")):
+            invalid = dict(row, match_evidence={**row["match_evidence"], field: value})
+            self.assertFalse(classify(invalid).get("team_only"))
+        a = dict(row, match_evidence={**row["match_evidence"], "team_contribution_quote": ""})
+        b = dict(row, candidate_id=2, source_db="pubmed", reviewed=False)
+        self.execute([a, b])
+        self.assertFalse(self.read("publications.curated.json")["publications"][0].get("team_only"))
+
+    def test_stale_raw_or_search_log_requires_a_fresh_audit(self):
+        self.execute([paper()])
+        log = self.d / "publication_search_log.jsonl"
+        log.write_text(json.dumps({"source": "pubmed", "outcome": "timeout"}))
+        self.assertTrue(any("Stale" in e for e in validator.validate_dir(self.d)))
+        self.execute([paper()])
+        self.raw.write_text(json.dumps(paper(title="Different synthetic study")))
+        self.assertTrue(any("Stale" in e for e in validator.validate_dir(self.d)))
+
     def test_negative_evidence_survives_duplicate(self):
         for field in ("pi_name_match", "orcid_match", "author_id_match"):
             other = paper(2, source_db="pubmed", doi="https://doi.org/10.0000/EXAMPLE.1")

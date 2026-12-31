@@ -1,125 +1,73 @@
-# Academic Lab Summarizer Agent Skills
+# Academic Lab Summarizer
 
-An **evidence-first** AI agent skill pack for deep-diving a single Principal Investigator's academic lab — built for postdocs, PhD applicants, and researchers evaluating a lab's scientific direction, recent output, funding capacity, mentorship ecosystem, and open positions.
+[中文说明](README.zh-CN.md)
 
-[中文版本 / Chinese version](README.zh-CN.md)
+Investigate one academic group from its public homepage or a PI profile. The report separates training history from the work of the current group, traces openings and resources to dated sources, and suggests questions that the available evidence leaves open.
 
-## Why This Exists
+## Try a synthetic report
 
-When evaluating a target PI's lab, the hardest questions cannot be guessed from a homepage snippet:
+Run these commands at the repository root with Bash and Python 3.9+ using only the standard library. The demo is offline and requires an empty destination. It prints the HTML, Markdown and index paths.
 
-1. **What does the lab actually work on right now?** (Distinguishing PI-led senior-author output and active preprints from tangential collaborations or outdated website text.)
-2. **What model systems and techniques does the lab use?** (e.g., mouse/zebrafish/human cohorts, electrophysiology, two-photon imaging, single-cell transcriptomics, computational modeling.)
-3. **Does the lab have active or upcoming funding capacity?** (Tracking active grants, historical grant continuity, institutional/intramural backing, startup/endowment support, foundations, and industry partnerships worldwide.)
-4. **Are there real recruitment signals or mentorship indicators?** (Separating confirmed role-specific openings from generic "Join us" banners, plus observed team structure and alumni outcomes.)
+```bash
+workspace=$(mktemp -d)
+out="$workspace/lab_summaries/example-lab-001"
+python3 academic-lab-summarizer/scripts/build_dossier.py "$out" --example
+```
 
-Every claim in the generated dossier points back to traceable evidence (`[site:N]`, `[pub:N]`), keeps ambiguous paper matches isolated, and surfaces explicit gaps instead of fabricating plausible answers.
+## Install for an agent
 
-## Architecture & Skills
+Run the installer for your client from the repository root. To install locally, append `--project /path/to/project`. Run `--validate` separately to check the four skill definitions. Use `--update` to refresh an installation. On Windows use Git Bash or WSL.
+
+```bash
+bash install-codex.sh
+# Other clients
+# bash install-claude.sh
+# bash install-opencode.sh
+# bash install-openclaw.sh
+```
+
+Give your agent a known group URL. For example, replace the placeholder below with an official page.
+
+```text
+/academic-lab-summarizer <lab-homepage-or-PI-profile-url>
+```
+
+The agent needs access to public webpages and relevant research databases for live work. It collects source excerpts, reviews matches and annotates the evidence. The Python scripts process local files offline. They cannot establish a mentor, an open job or available funding without suitable records.
+
+## How to read a dossier
+
+| Question | Check |
+|---|---|
+| What did the PI do before starting the group? | Training, previous labs, documented mentors, overlapping appointments and prior projects. A coauthor relationship alone cannot establish supervision. |
+| What has the group contributed? | PI identity, earliest version, stage and project role are separate. Reviewed team work without PI authorship appears separately. Yearly themes use eligible current-group records. |
+| What could a trainee learn? | In-house methods, facilities, collaborators and unverified mentions have separate labels. Alumni destinations cover observed cases only. |
+| Is a position available? | Check the role, observation date, deadline, later closure, application route and funding conditions. Mixed-language and undated notices need human review. |
+| Is the funding current? | Check the PI role, dates and status of each award. Acknowledgments and institutional support do not establish a hiring budget. |
+
+The [discipline catalog](academic-lab-summarizer/references/disciplines/index.md) provides general guidance and eight specialist files. Select multiple guides when justified, and record the reasons. Subject guidance supports interpretation. Set `biomedical_relevant` separately for the PubMed and bioRxiv search policy.
+
+## Workflow and verification
 
 | Skill | Responsibility |
 |---|---|
-| `academic-lab-summarizer` | Thin orchestrator connecting all three stages, enforcing validation gates, and building the unified `reports/index.html`. |
-| `lab-site-evidence-extraction` | Extracts structured evidence from the lab website and optional `extra_urls` (research directions, PI info, current members, `alumni`, `funding_signal`, `publication_ref`, `position_signal`). Supports **publication-first degraded mode** when a site is minimal or JS-rendered. |
-| `lab-publication-profile` | Runs documentation-driven live retrieval across **Tier 0** (lab website), **Tier 1** (OpenAlex, Semantic Scholar, plus PubMed & proactive bioRxiv preprints when `biomedical_relevant: true`), and **Tier 2** (Crossref, medRxiv, arXiv). Performs cross-source DOI/title deduplication, preprint-to-published linking, domain-agnostic theme clustering, PI senior-author trajectory tracking, and optional global funding retrieval (`funding_records.jsonl`). |
-| `lab-profile-synthesis` | Synthesizes `position_signals.json` (including dedicated `postdoc_position_signal`), 6-dimension `lab_summary_assessment.json`, enriched `lab_profile.json` (methods/model systems, team & alumni, senior-author trajectory, active/historical/non-grant funding), `report.md`, and an interactive HTML dossier (`report.html`). |
+| [academic-lab-summarizer](academic-lab-summarizer/usage-guide.md) | Select the guides, validate the handoff and package each report. |
+| [lab-site-evidence-extraction](lab-site-evidence-extraction/references/lab-site-evidence-contract.md) | Capture page context, source links, dates, people and notices. |
+| [lab-publication-profile](lab-publication-profile/references/publication-profile-contract.md) | Preserve source observations, resolve versions, review attribution and log search coverage. See also [funding sources](lab-publication-profile/references/sources/funding/README.md). |
+| [lab-profile-synthesis](lab-profile-synthesis/references/lab-profile-synthesis-contract.md) | Combine verified records, explain uncertainty and render the dossier. |
 
-## Global Funding & Resource Coverage
-
-Funding retrieval (`lab-publication-profile/references/sources/funding/`) covers **active**, **historical**, and **non-grant** support worldwide:
-
-- **Direct Public Grant APIs**: US **NIH RePORTER** (NINDS, NIMH, NIA, NIDA, BRAIN Initiative, R01/U01/R35/K99), US **NSF Awards**, EU **CORDIS / OpenAIRE** (ERC Starting/Consolidator/Advanced/Synergy, Horizon Europe, MSCA), and UK **UKRI Gateway to Research** (MRC, BBSRC, EPSRC).
-- **Regional & Global Portals**: Guides for Wellcome Trust, SNSF (Switzerland), DFG GEPRIS (Germany), CIHR/NSERC (Canada), NHMRC/ARC (Australia), JSPS/KAKEN (Japan), NSFC (China), and ANR (France).
-- **Universal Zero-Cost Baseline**: OpenAlex `grants[]`, PubMed `<GrantList>`, and Crossref `funder[]` automatically capture historical and recent grant acknowledgments globally.
-- **Non-Grant & Institutional Support**: Intramural institutes (HHMI, Max Planck, Allen Institute, Janelia, Francis Crick, RIKEN, NIH DIR), university startup packages & endowed chairs, private foundations (Simons/SFARI, CZI, Kavli, BBRF, MJFF), pharma/biotech partnerships, and fellowship-hosting tracks.
-
-## Requirements
-
-- **Python 3.9+** (all shipped runners, auditors, validators, and HTML builders use the Python standard library only).
-- One supported AI coding agent:
-  - [Claude Code](https://claude.ai)
-  - [Codex CLI](https://github.com/openai/codex)
-  - [OpenCode](https://opencode.ai)
-  - [OpenClaw](https://clawhub.ai)
-
-## Installation
-
-Clone the repository and run the installer for your agent:
+For collected data, prepare the [input files](academic-lab-summarizer/references/academic-lab-summarizer-contract.md) in a private `<workspace>/lab_summaries/<lab_id>/` directory. Set `out` to this path. Set `as_of` explicitly for reproducible date checks.
 
 ```bash
-git clone https://github.com/zhenyumi/academic-lab-summarizer.git
-cd academic-lab-summarizer
-
-./install-claude.sh      # Claude Code (~/.claude/skills)
-./install-codex.sh       # Codex CLI
-./install-opencode.sh    # OpenCode
-./install-openclaw.sh    # OpenClaw
+python3 academic-lab-summarizer/scripts/build_dossier.py "$out"
+# After reviewing derived files and refreshing affected audits
+python3 academic-lab-summarizer/scripts/build_dossier.py "$out" --finalize-only
 ```
 
-Useful installer flags (supported across all four scripts):
+A full build validates a temporary copy and archives replaced outputs in `review-backups/`. Mark deliberate publication decisions with `reviewed: true`. Finalization validates and packages existing files without regenerating the Markdown or rerunning worker audits. Update both report text and profile when editing manually.
 
-- `--project /path/to/project` — install into a project workspace instead of global skills
-- `--categories "skill1,skill2"` — install a subset of skills
-- `--update` — refresh only modified skills
-- `--validate` / `--list` / `--dry-run` / `--verbose` / `--force` / `--uninstall`
+Open `reports/index.html` to browse saved versions. A partial dossier can be useful for a new group. Read the source coverage and limitations before interpreting empty results. Assessment labels describe evidence coverage. Discovery, personalized rankings and comparison across labs are outside this workflow.
 
-> **Platform note:** Installers are Bash scripts (macOS, Linux, or Windows via Git Bash / WSL). Run with `bash` rather than `sh` or `zsh`.
-
-## Usage
-
-Invoke the full workflow in your agent with a lab URL (or PI + lab details):
-
-```text
-/academic-lab-summarizer https://example.edu/doe-lab
-```
-
-Or invoke individual worker skills:
-
-```text
-/lab-site-evidence-extraction https://example.edu/doe-lab
-/lab-publication-profile "Jane Doe, Example University"
-/lab-profile-synthesis lab_summaries/example-lab-001
-```
-
-Example prompts:
-
-```text
-"Summarize <PI Name>'s lab at <Institution> (<lab-url>) for a postdoc evaluation. Include biomedical/neuroscience PubMed + bioRxiv preprints, active and historical funding, team/alumni, and position signals."
-"Run a publication-first lab profile for <PI Name> using OpenAlex, Semantic Scholar, PubMed, bioRxiv, and NIH/ERC/UKRI funding records."
-"Check whether <lab-url> has confirmed postdoc or PhD openings versus generic join-us language."
-```
-
-## Outputs & Report Features
-
-Each run writes structured artifacts under `lab_summaries/<lab_id>/` and a self-contained report package under `reports/lab-summaries/<task_id>/`:
-
-```text
-lab_summaries/<lab_id>/
-  lab_summary_input.json
-  lab_site_plan.json / lab_pages.jsonl / lab_site_evidence.jsonl / lab_site_audit.json
-  publication_search_plan.json / publication_candidates.jsonl / publications.curated.json
-  publication_evidence.jsonl / publication_audit.json / research_theme_profile.json
-  funding_records.jsonl              # Optional global active/historical/non-grant funding
-  position_signals.json / lab_summary_assessment.json / lab_profile.json
-  report.md / lab_summary_audit.json / lab_summary_manifest.json
-
-reports/lab-summaries/<task_id>/
-  report.html                        # Primary interactive HTML dossier
-  report.md                          # Matching Markdown report
-  report_manifest.json               # Indexed by reports/index.html
-  assets/
-  artifacts/
-```
-
-The generated `report.html` includes:
-
-- **Sticky navigation** with scroll-based section highlighting (`Themes`, `Publications`, `Positions`, `Methods`, `Funding`, `Team`, `Assessment`, `Report`, `Audits`, `Sources`)
-- **Clickable evidence references** (`[site:N]`, `[pub:N]`) that expand the evidence drawer, highlight the source snippet, and provide a floating return button
-- **Selected important publications** (theme-diverse, last 3–5 years, PI name highlighted, structured `Research Question / Key Finding / Methods / Significance` with explicit `Full Text`, `Abstract`, or `Metadata Only` indicators)
-- **Methods & Model Systems pills**, **Active / Historical / Non-Grant Funding breakdown**, and **Senior-author Trajectory, Team & Alumni overview**
-- **Unified multi-lab index** (`reports/index.html`) showing assessment status, postdoc signal, active grants, and senior-author publication counts across all researched labs
-
-> **Note:** Bundled runners are deterministic standard-library baselines that operate on retrieved artifacts or `examples/` fixtures without making hidden network calls. During live runs, the agent performs website extraction and follows `references/sources/` to query publication and funding APIs via `curl`.
+**Privacy.** Use only fictional examples in Git. Keep all investigation data, raw evidence, reports, backups and credentials outside the checkout. The local report package includes source records and may contain public contact details. Review the package before sharing.
 
 ## Validation
 
@@ -135,4 +83,4 @@ python3 academic-lab-summarizer/scripts/check_migration_policy.py
 
 ## License
 
-MIT License. See [LICENSE](LICENSE).
+[MIT](LICENSE)

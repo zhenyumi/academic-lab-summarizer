@@ -1,5 +1,7 @@
 # Lab Profile: Doe Example Lab
 
+This example is fictional. All people, projects, papers, results and job notices are synthetic.
+
 ## PI: Jane Doe
 
 ## Institution: Example University

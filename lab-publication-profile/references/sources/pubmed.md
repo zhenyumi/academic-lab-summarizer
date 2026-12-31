@@ -56,7 +56,7 @@ Batch multiple PMIDs in one `id` list. `retmode=xml` returns full PubMed XML (ci
 
 ## Search Syntax Tips
 
-- Field tags: `Doe J[au]` (author), `Example University[ad]` (affiliation), `Nature[ta]` (journal), `neoplasms[mh]` (MeSH)
+- Field tags: `Doe J[au]` (author), `Example University[ad]` (affiliation), `Example Journal[ta]` (journal), `neoplasms[mh]` (MeSH)
 - Date range: `2020:2026[pdat]` or `2020/01/01:2026/12/31[pdat]`
 - Boolean: `AND`, `OR`, `NOT` with parentheses
 - Affiliation `[ad]` matching is fuzzy (free-text over affiliation strings) — treat it as supporting evidence, never as sole proof of lab attribution. Same-name PIs at other institutions are the main false-positive source.

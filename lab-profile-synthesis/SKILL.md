@@ -1,249 +1,42 @@
 ---
 name: lab-profile-synthesis
-description: "Use when an agent needs to produce an evidence-backed academic lab profile from already-collected site evidence and curated publication evidence: assess position signals, evaluate lab profile completeness, and generate an evidence-backed lab profile with report. Do not perform new crawls or publication searches. Trigger when lab-profile synthesis is requested after lab site evidence and publication profile are available."
+description: "Use after website extraction and publication review to synthesize an evidence-backed profile of one academic group. Covers PI training and appointments, current and prior research, team and alumni, methods, funding and dated hiring signals. Produces validated profile artifacts and a report for the single-lab workflow."
 ---
 
 # Lab Profile Synthesis
 
-## Core Rule
+Use the collected evidence for one group. Leave new searches, website retrieval, identity resolution and source review to the upstream workers. This skill runs offline. Keep research data in the private run directory, outside the skill installation and version control.
 
-Every user-facing claim must trace to `evidence_refs`. Do not claim current open positions from generic join-us language alone. Mark weak or unsupported conclusions as `partial`, `unknown`, `unavailable`, or `skipped`.
+## Before running
 
-## Inputs
+1. Read [the evidence contract](references/lab-profile-synthesis-contract.md) and use [the execution guide](usage-guide.md) for portable commands.
+2. Check that `lab_summary_input.json` identifies this lab and PI. Pin `as_of` to the observation date in `YYYY-MM-DD`. Preserve any selected discipline guidance and the actual study window.
+3. Work in the same `lab_summaries/<lab_id>/` directory as both upstream workers. Require `lab_site_evidence.jsonl`, `publications.curated.json`, `publication_evidence.jsonl` and `research_theme_profile.json`. Keep the upstream plans, source logs, candidate records and audits for validation. Use `funding_records.jsonl` when the funding search has results or a verified empty result.
+4. Stop on a failed upstream audit, broken references, missing required files or mixed lab identities. A documented unavailable research page or an empty reviewed publication list can proceed with limitations. Never substitute sample data.
 
-- `lab_site_evidence.jsonl` (required): Site evidence from `lab-site-evidence-extraction`.
-- `publications.curated.json` (required): Curated publications from `lab-publication-profile`.
-- `publication_evidence.jsonl` (required): Publication-to-lab evidence.
-- `research_theme_profile.json` (required): Research themes from confirmed and likely publications.
-- Optional `lab_summary_input.json` with lab identity fields.
-- Optional `funding_records.jsonl` with active/historical/non-grant funding records retrieved via `lab-publication-profile/references/sources/funding/`.
+## Review the evidence
 
-## Outputs
+- Use `site:<evidence_id>` and `pub:<candidate_id>` in `evidence_refs`. Current-paper references must resolve to confirmed or likely current-group works. Keep direct links and record IDs for awards and historical papers.
+- Check the `career_event` object on individual `pi_info` website evidence rows. Preserve training, host lab, mentor, institution, research focus, partial dates and concurrent appointments. Require explicit evidence of a mentor relationship. Keep earlier work separate from current methods, funding and output.
+- Review personal authorship, research stage and the current group's contribution independently. Include prior work for a new PI even with zero current-group works. Check search coverage before interpreting any zero. Describe only the themes supported in each observed year.
+- Select up to six representative recent works. Inspect the actual abstract or already retrieved open text for every substantive summary. Use `metadata_only` with explicit missing fields and a repair hint for unsupported details. Leave other works at bibliographic detail.
+- Count distinct people observed. Report alumni destinations with the observed denominator and flag unresolved roles. Review method quotes and who performed the work. Only verified `in_house` items establish group capabilities.
+- Keep award periods, PI roles, other support and publication acknowledgments separate. An active project alone cannot establish funds for an opening.
+- Review each role and requisition as of the observation date. Check explicit negatives, closures, deadlines, external funding requirements and competing statements. Only `confirmed_opening` supports a current opening claim. Keep postdoctoral and overall summaries separate.
+- Explain gaps and source conflicts. Use at least two specific limitations and practical follow-up questions. Interpret the assessment as evidence coverage. Avoid lab rankings, applicant scoring or cross-lab comparisons.
 
-- `position_signals.json`: Extracted position signals with evidence backing.
-- `lab_summary_assessment.json`: Structured lab profile evaluation.
-- `lab_profile.json`: Aggregated lab profile with all evidence references.
-- `report.md`: Human-readable lab profile report.
-- `reports/lab-summaries/<task_id>/report.html`: Canonical human-friendly HTML report with research themes, position signals, assessment, and links to raw artifacts.
-- `reports/lab-summaries/<task_id>/report.md`: Matching Markdown report.
-- `reports/lab-summaries/<task_id>/report_manifest.json`: Metadata used by `reports/index.html`.
-- `lab_summary_audit.json`: Quality audit with metrics, blocking, warnings.
+## Generate and validate
 
-Worker artifacts are written under `lab_summaries/<lab_id>/`. User-facing reports are generated by script under `reports/lab-summaries/<task_id>/`.
+The baseline artifacts must be produced by running `run_lab_profile_synthesis.py`. The parent workflow invokes this template automatically. For separate worker runs, copy the templates, including the shared formatter `dossier_sections.py`, into the run's `tools/` directory. The runner reads the canonical inputs in `--out` and writes all five worker artifacts there.
 
-## Evidence Reference Format
-
-This skill references both site evidence and publication evidence. Use namespaced strings:
-
-- `site:<evidence_id>` — references a row in `lab_site_evidence.jsonl`
-- `pub:<candidate_id>` — references a candidate in `publications.curated.json`
-
-Examples: `["site:4"]`, `["pub:1", "pub:5"]`, `["site:2", "pub:3"]`
-
-## Hard Constraints
-
-- Do not perform new crawls or new publication searches.
-- Do not claim current open positions from generic join-us language alone (e.g., "Join our team", "We are hiring" without role specifics).
-- Every user-facing claim must have `evidence_refs` pointing to site evidence or publication evidence.
-- Mark weak or unsupported conclusions as `partial`, `unknown`, `unavailable`, or `skipped`.
-- Do not summarize ambiguous publications as lab research output.
-- All synthesis artifacts MUST be produced by running `run_lab_profile_synthesis.py`. Do not generate `position_signals.json`, `lab_summary_assessment.json`, `lab_profile.json`, `report.md`, or `lab_summary_audit.json` directly without running the script first. The AI agent may enrich script output afterwards, but the script must produce the baseline.
-- After generating artifacts, run `validate_lab_summary_artifacts.py <artifact_dir>`. If validation fails, fix the artifacts before proceeding.
-
-## Lab Profile Richness
-
-The `lab_profile.json` output must be as complete as available evidence allows:
-
-- **Required fields** (when evidence exists): `research_summary` (1-2 sentences describing the lab's overall research direction), `pi_title`, `pi_email` (from site evidence), `pi_affiliations`.
-- **Recommended fields** (when evidence exists): `department`, `team_summary` (postdocs, PhD students, staff, alumni), `postdoc_position_signal`, `publication_trajectory` (senior-author count/ratio, yearly counts, recent preprints), `methods_and_models` (model systems & core techniques), `funding_summary` (active grants, historical grants, institutional/foundation/non-grant support, publication acknowledgments).
-- Use `lab_site_evidence.jsonl` entries with `claim_type: "pi_info"` to populate PI details.
-- Use `lab_site_evidence.jsonl` entries with `claim_type: "research_direction"` to write `research_summary`.
-- Use `lab_site_evidence.jsonl` entries with `claim_type: "lab_member"` and `"alumni"` to populate `team_summary`.
-- **Limitations** must be specific and actionable (at least 2 items), not generic one-liners. Examples: "No explicit position posting found on lab website or institutional job board.", "Publication profile limited to OpenAlex; Semantic Scholar cross-check recommended for citation metrics."
-- The deterministic runner generates a rich baseline across all of these fields when upstream evidence is present. **The AI agent should refine and verify the lab profile** using all available site, publication, and funding evidence.
-
-## Important Publications Selection Rules
-
-The `important_publications` section must be a **selected subset** (3–6 items) of the lab's most representative recent publications, NOT a copy of all confirmed/likely publications.
-
-### Selection Criteria
-
-| Rule | Description |
+| Artifact | Check |
 |---|---|
-| Time window | Last 3–5 years only (default 5 years) |
-| Max items | 6 |
-| Priority order | Confirmed peer-reviewed original research > likely peer-reviewed original research > preprints |
-| Reviews | Deprioritized; only included if original research is insufficient or the review is exceptionally representative of the lab's direction |
-| Hard exclusions | Erratum, correction, corrigendum, retraction, supplementary/additional files, protocols |
-| Theme coverage | Prefer breadth across research themes over depth in one theme |
-| Evidence quality | Prefer publications with open full text, complete abstracts, and match rationale |
+| `position_signals.json` | Role-specific observations, reasons, source dates and both summaries, even when the signal list is empty |
+| `lab_summary_assessment.json` | Six dimensions with confidence, status, limitations and supporting records |
+| `lab_profile.json` | Identity, date, source coverage, career, team, research, methods, funding, limitations and follow-up questions |
+| `report.md` | Human-readable claims agree with the evidence, including weak or absent evidence |
+| `lab_summary_audit.json` | Audit status, metrics, warnings, blocking findings and repair hints |
 
-### Publication Overview Quality
+Correct unsupported conclusions at the source and regenerate affected artifacts. Run `audit_lab_summary.py` and `validate_lab_summary_artifacts.py` against the worker directory. A fixture check alone cannot validate a live run.
 
-The `publication_overview` field in `important_publications` contains structured sub-fields that the deterministic runner populates with baseline values. For important publications only, attempt open-access full-text enrichment first. If full text is unavailable, use a complete abstract. Non-important publications must remain metadata-only in the report.
-
-### Sub-field Enhancement Rules
-
-| Sub-field | Deterministic baseline | AI enhancement source |
-|---|---|---|
-| `one_line` | First sentence from `abstract`, or `title` if no abstract | Rewrite as a concise contribution statement (not a title rewording) using open full text when available, otherwise `abstract` and `match_rationale` |
-| `research_question` | Extracted from `abstract` using question/gap/aim signals | Refine or combine sentences from open full text or abstract; identify the core question or hypothesis |
-| `key_finding` | Extracted from `abstract` using finding/result signals, or second sentence | Extract or refine from open full text or abstract; may combine multiple sentences into one clear finding statement |
-| `methods` | Extracted from `abstract` using method/model/assay signals | Refine or add detail from open full text or abstract — identify key experimental or computational approaches |
-| `significance` | `"Relates to lab theme: {theme}"` if theme exists | Enrich using `match_rationale` and `theme` — explain how this publication connects to the lab's research direction |
-
-### Enhancement Constraints
-
-- Only enhance `important_publications` entries. Do not fetch or summarize full text for non-important publications.
-- Full-text retrieval must use open-access sources only (PMC/Europe PMC, bioRxiv, medRxiv, arXiv, or publisher open-access HTML/XML/PDF). Do not bypass paywalls.
-- Each important publication must record `evidence_level` as `full_text`, `abstract`, or `metadata_only`, plus `summary_source` with source type, URL when available, and retrieval status.
-- Enhanced content must be factual and traceable to open full text, `abstract`, `match_rationale`, `theme`, or `publication_evidence`. Do not fabricate findings or methods not stated in the source material.
-- When no full text or abstract is available and the agent cannot enhance from other evidence, use `metadata_only`, add a specific limitation/repair hint, and let the rendering layer show evidence gaps.
-- Keep each sub-field concise: aim for one sentence each (max 250 characters).
-- Do not remove or overwrite a non-empty `significance` field generated by the runner; only enrich it if you have additional context.
-
-## Required Position Analysis
-
-`position_signals.json` is mandatory, even when no openings are found.
-
-Allowed `position_category` values:
-
-- `phd`
-- `masters`
-- `undergraduate`
-- `postdoc`
-- `research_assistant`
-- `technician`
-- `lab_manager`
-- `staff_scientist`
-- `other`
-- `none`
-
-Allowed `signal_strength` values:
-
-- `confirmed_opening`: Explicit role-specific opening with application details, deadline, start date, or clear availability.
-- `likely_opening`: Role-specific recruitment language without enough details to confirm a current opening.
-- `generic_recruitment`: Generic "join us" / "contact us" language without role specificity.
-- `closed_or_past`: Filled, closed, or clearly past opportunity.
-- `none`: No position signal found.
-- `unknown`: Evidence is too unclear to classify.
-
-Every signal must include `source_url`, `snippet`, `evidence_refs`, `confidence`, and `last_observed_or_posted_date` when available. Generic recruitment language must not be upgraded to `confirmed_opening`. **Weak/generic signals must not be reported as current open positions. They may be noted as potential interest with explicit caveats.**
-
-### Conservative Position Classification
-
-False-positive openings are worse than false-negatives. Generic "join us" / "contact us" must never be upgraded to `confirmed_opening` or `likely_opening`. When in doubt, prefer `generic_recruitment` over `likely_opening`, and `likely_opening` over `confirmed_opening`. The `other`/`none` position categories cannot have `signal_strength: "confirmed_opening"`. See "Conservative Position Signal Rules" in the contract for full guidance on sub-category mapping.
-
-## Assessment Dimensions
-
-`lab_summary_assessment.json` must cover:
-
-- **Research focus**: The lab's confirmed research themes and directions as evident in publications and site evidence.
-- **Publication profile**: Recent publications, attribution confidence, and theme coverage.
-- **Position availability**: Based on position signals, not inference.
-- **Lab activity and trajectory**: PI career stage, lab size indicators, publication trajectory.
-- **Methods and approaches**: Techniques and experimental approaches documented for the lab.
-- **Funding indicators**: Grant mentions, lab resources, institutional support signals.
-
-Each dimension must include `evidence_refs`, a `confidence` value (`high`, `medium`, `low`, `unknown`), a `status` (`assessed`, `partial`, `unavailable`, `skipped`), and `limitations` (array of strings).
-
-## Workflow
-
-1. Read all required inputs.
-2. Extract and classify position signals from site evidence → `position_signals.json`.
-3. Evaluate lab profile across dimensions → `lab_summary_assessment.json`.
-4. Aggregate into lab profile with full evidence traceability → `lab_profile.json`.
-5. Generate human-readable worker report → `report.md`.
-6. Run quality audit → `lab_summary_audit.json`.
-7. Generate the canonical HTML/Markdown report package by script → `reports/lab-summaries/<task_id>/report.html`, `report.md`, `report_manifest.json`, `assets/`, and `artifacts/`. `report.html` must be the manifest `primary_report`; Markdown-only final packages are invalid.
-8. Refresh `reports/index.html` after the full workflow completes.
-
-## Report Structure
-
-```markdown
-# Lab Profile: [lab_name]
-
-## PI: [pi_name]
-
-## Institution: [institution]
-
-## Research Themes
-
-[From confirmed and likely publications only]
-
-## Important Recent Publications (Last 3-5 Years)
-
-[Structured publication overviews]
-
-## Recent Publications
-
-[Separate peer-reviewed, preprints, and uncertain]
-
-## Position Signals
-
-[With signal strength and evidence]
-
-## Lab Summary Assessment
-
-[Per dimension, with confidence and evidence refs]
-
-## Methods and Approaches
-
-[Key techniques and approaches]
-
-## Funding/Resource Indicators
-
-[Grants, resources, institutional support]
-
-## Limitations
-
-[Known gaps, unavailable data, weak evidence items]
-```
-
-## Validation
-
-```bash
-python lab-profile-synthesis/scripts/validate_lab_summary_artifacts.py --examples
-python lab-profile-synthesis/scripts/validate_lab_summary_artifacts.py /path/to/lab_summaries/<lab_id>
-```
-
-## Required Script Execution
-
-Templates MUST be copied into `<run>/tools/` and executed. Do not skip script execution:
-
-```bash
-mkdir -p <run>/tools
-cp lab-profile-synthesis/templates/scripts/run_lab_profile_synthesis.py <run>/tools/
-cp lab-profile-synthesis/templates/scripts/audit_lab_summary.py <run>/tools/
-cp lab-profile-synthesis/templates/scripts/build_lab_summary_html.py <run>/tools/
-```
-
-### Synthetic test run
-
-```bash
-python lab-profile-synthesis/templates/scripts/run_lab_profile_synthesis.py \
-  --input lab-profile-synthesis/examples/lab_summary_input.sample.json \
-  --out /tmp/lab-profile-test \
-  --fixtures lab-profile-synthesis/examples
-
-python lab-profile-synthesis/templates/scripts/audit_lab_summary.py /tmp/lab-profile-test
-python lab-profile-synthesis/scripts/validate_lab_summary_artifacts.py /tmp/lab-profile-test
-python lab-profile-synthesis/templates/scripts/build_lab_summary_html.py /tmp/lab-profile-test
-```
-
-### Real run
-
-```bash
-python <run>/tools/run_lab_profile_synthesis.py \
-  --input <run>/lab_summaries/<lab_id>/lab_summary_input.json \
-  --out <run>/lab_summaries/<lab_id>
-
-python <run>/tools/audit_lab_summary.py <run>/lab_summaries/<lab_id>
-python <run>/tools/build_lab_summary_html.py <run>/lab_summaries/<lab_id>
-```
-
-Adapt the copied `run_lab_profile_synthesis.py` for real upstream artifact paths and any site-specific signal classification logic. The template runner only processes synthetic fixtures by default.
-
-## References
-
-- `references/lab-profile-synthesis-contract.md`: Input/output field contracts, evidence rules, and validation rules.
+The parent workflow validates all three workers and records file hashes in `lab_summary_manifest.json`. Build with `build_lab_summary_html.py` only after validation succeeds. Validate the generated report package, then refresh `reports/index.html`. Deliver the indexed `report.html` with its matching Markdown and linked evidence. Any changed artifacts require fresh validation.

@@ -66,7 +66,7 @@ class TestImportantPublicationQuality(unittest.TestCase):
                     "candidate_id": 1,
                     "title": "Interneuron mechanisms in disease",
                     "year": 2026,
-                    "venue": "Science",
+                    "venue": "Example Journal",
                     "publication_type": "peer_reviewed",
                     "match_tier": "confirmed",
                     "abstract": (

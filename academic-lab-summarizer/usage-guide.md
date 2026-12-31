@@ -1,26 +1,44 @@
 # Academic Lab Summarizer Usage Guide
 
-Recommended direct invocation:
+For a live investigation, give the agent a known group homepage or official PI profile.
 
 ```text
 /academic-lab-summarizer <lab-homepage-or-profile-url>
 ```
 
-Use this for one known academic lab homepage, PI profile, or lab profile page.
+The agent verifies the group, collects public evidence and reviews the results. The Python commands below run offline. Replace `<skills-root>` with the directory containing all four installed skills and `<workspace>` with a private working directory.
 
-## Operating Model
+## Try a fictional example
 
-The workflow connects:
-
-1. `lab-site-evidence-extraction`
-2. `lab-publication-profile`
-3. `lab-profile-synthesis`
-
-Publication profiling and position signal analysis are required v1 outputs.
-
-## Quick Validation
+Use a new or empty `example-lab-001` directory. Keep it separate from live work.
 
 ```bash
-python academic-lab-summarizer/scripts/validate_lab_summary_manifest.py --examples
-python academic-lab-summarizer/scripts/smoke_report_outputs.py
+scripts="<skills-root>/academic-lab-summarizer/scripts"
+python3 "$scripts/build_dossier.py" "<workspace>/lab_summaries/example-lab-001" --example
 ```
+
+## Build from collected evidence
+
+1. Create `<workspace>/lab_summaries/<lab_id>/` and supply [lab_summary_input.json](references/academic-lab-summarizer-contract.md). Run the selector and read the guides it prints.
+2. Gather the [collection files](references/academic-lab-summarizer-contract.md#collection-files) using the worker instructions. Record actual search coverage and missing evidence.
+3. Run the builder. Review the dates, attributions, evidence links and limitations before sharing.
+
+```bash
+scripts="<skills-root>/academic-lab-summarizer/scripts"
+out="<workspace>/lab_summaries/<lab_id>"
+python3 "$scripts/select_disciplines.py" "$out"
+# Collect or refresh the observations here.
+python3 "$scripts/build_dossier.py" "$out"
+```
+
+## Revise a report
+
+Rebuild in full after changing observations, dates or attribution. Mark deliberate curation decisions with `"reviewed": true` in `publications.curated.json`. Check the new counts and themes. The builder saves replaced working files under `review-backups/<task_id>/` inside the lab directory.
+
+For editorial changes to derived artifacts, keep the profile, Markdown and audits consistent. After any necessary worker audits, use the following command to rerun validation and packaging without regenerating the worker outputs or audits.
+
+```bash
+python3 "$scripts/build_dossier.py" "$out" --finalize-only
+```
+
+Use the printed HTML, Markdown and index paths for the latest successful build. If validation fails, fix the reported issue and rerun. Earlier packages describe earlier observations.

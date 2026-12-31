@@ -11,10 +11,12 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from datetime import date
+import hashlib
 import json
 import re
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 
 def reconstruct_openalex_abstract(abstract_inverted_index: dict[str, list[int | None]] | None) -> str:
@@ -566,11 +568,69 @@ def _pi_indices(authors, pi_name):
     return [i for i, name in enumerate(authors) if _name_key(name) == key]
 
 
+def _identifier_match(evidence):
+    return any(evidence.get(key) in (True, "confirmed") for key in ("orcid_match", "author_id_match"))
+
+
+def _pi_possible(row, pi_name):
+    """Do not rule out the PI if a full name, verified alias, ID or compatible initials occur."""
+    me = row["match_evidence"]
+    if _identifier_match(me):
+        return True
+    key = _name_key(pi_name)
+    authors = row.get("authors", [])
+    if len(key) < 2 or _pi_indices(authors, me.get("verified_alias")):
+        return True
+    for author in authors:
+        name = _name_key(author)
+        if not name or name == key or name == (key[-1],):
+            return True
+        if len(name) > 1:
+            given, surname = name[0], name[-1]
+            if given == key[-1]:  # family name followed by initials, no comma
+                given, surname = surname, given
+            if (surname == key[-1] and given[0] == key[0][0]
+                    and (len(given) == 1 or len(key[0]) == 1 or given == key[0])):
+                return True
+    return False
+
+
+def _pi_absent(row, pi_name):
+    me = row["match_evidence"]
+    return (me.get("authors_complete") is True and not me.get("authors_truncated")
+            and bool(row.get("authors")) and not _pi_possible(row, pi_name))
+
+
+def team_source(sources, lab):
+    """A single reviewed observation must supply all evidence. Never splice fragments."""
+    if any(_pi_possible(source, lab["pi_name"]) for source in sources):
+        return None
+    start = str(lab.get("current_lab_start") or "")[:4]
+    for source in sources:
+        me = source["match_evidence"]
+        if (source.get("reviewed") is not True or not _pi_absent(source, lab["pi_name"])
+                or source.get("research_stage") != "current_lab"
+                or source.get("lab_contribution") not in ("led", "co_led", "collaboration")):
+            continue
+        if start.isdigit() and isinstance(source.get("year"), int) and source["year"] < int(start):
+            continue
+        quote, url = me.get("team_contribution_quote"), me.get("team_contribution_url")
+        if not isinstance(quote, str) or not quote.strip() or not isinstance(url, str) or re.search(r"\s", url):
+            continue
+        try:
+            parsed = urlsplit(url)
+            if parsed.scheme in ("https", "http") and parsed.hostname:
+                return source
+        except ValueError:
+            continue
+    return None
+
+
 def _infer_pi_author_position(authors, pi_name, match_evidence):
     explicit = match_evidence.get("author_position")
     if explicit in ("first", "last", "middle"):
         return explicit
-    indices = _pi_indices(authors, pi_name)
+    indices = _pi_indices(authors, pi_name) or _pi_indices(authors, match_evidence.get("verified_alias"))
     if len(indices) != 1 or match_evidence.get("authors_truncated"):
         return "unknown"
     index = indices[0]
@@ -587,12 +647,14 @@ def _classify(row, lab):
     me = row["match_evidence"]
     name = me.get("pi_name_match")
     identifiers = [me.get(field) for field in ("orcid_match", "author_id_match")]
-    verified = any(v in (True, "confirmed") for v in identifiers)
+    verified = _identifier_match(me) or len(_pi_indices(row.get("authors", []), me.get("verified_alias"))) == 1
     affiliation = me.get("affiliation_match")
     supporting = me.get("coauthor_overlap") is True or me.get("lab_page_overlap") is True
     exact = len(_pi_indices(row.get("authors", []), lab["pi_name"])) == 1
     if any(v in (False, "rejected", "mismatch") for v in [name] + identifiers):
         return "rejected", "rejected", "The PI identity is explicitly contradicted."
+    if _pi_absent(row, lab["pi_name"]):
+        return "rejected", "rejected", "The complete author list excludes the PI."
     identity = "confirmed" if verified or (
         exact and name != "partial" and (affiliation in ("confirmed", "likely") or supporting)
     ) else "ambiguous"
@@ -774,14 +836,22 @@ def build_curated_and_themes(
     evidence_rows: list[dict[str, Any]],
     input_data: dict[str, Any],
     site_evidence: list[dict[str, Any]] | None = None,
+    source_rows: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     lab_id = input_data.get("lab_id", "unknown")
     pi_name = input_data.get("pi_name", "")
     tier_counts = {"confirmed": 0, "likely": 0, "ambiguous": 0, "rejected": 0}
 
+    observations = {row["candidate_id"]: row for row in source_rows or []}
     curated_pubs = []
     for c in candidates:
         identity, tier, rationale = _classify(c, input_data)
+        sources = [observations[k] for k in c.get("source_candidate_ids", []) if k in observations] or [c]
+        if any(_pi_absent(row, pi_name) for row in sources):
+            identity, tier, rationale = "rejected", "rejected", "A complete author list excludes the PI."
+        team = team_source(sources, input_data)
+        if team:
+            rationale = "Reviewed team contribution. The PI is absent from the complete author list."
         if c.get("reviewed") and tier in ("confirmed", "likely"):
             if c.get("match_tier") in ("ambiguous", "likely"):
                 tier = c["match_tier"]
@@ -797,10 +867,17 @@ def build_curated_and_themes(
         # Version links, method annotations, provenance and any agent review travel
         # together with the selected record. Do not overwrite the raw observation.
         pub_entry = dict(c)
+        pub_entry.pop("team_only", None)
+        if team:
+            pub_entry["team_only"] = True
+            pub_entry["reviewed"] = True
+            pub_entry["match_evidence"] = dict(team["match_evidence"])
+            pub_entry["authors"] = team["authors"]
+            corresponding = co_corresponding = None
         pub_entry.update({
             "author_identity": identity, "match_tier": tier, "match_rationale": rationale,
-            "research_stage": c.get("research_stage", "unknown"),
-            "lab_contribution": c.get("lab_contribution", "unknown"),
+            "research_stage": (team or c).get("research_stage", "unknown"),
+            "lab_contribution": (team or c).get("lab_contribution", "unknown"),
             "author_position": pos, "corresponding_author": corresponding,
             "co_corresponding_author": co_corresponding,
             "pi_is_senior_author": identity == "confirmed" and (
@@ -930,6 +1007,7 @@ def build_publication_audit(plan, raw, curated, evidence, log):
         "status": "fail" if blocking else "partial" if warnings else "pass",
         "lab_id": curated["lab_id"], "year_range": plan.get("year_range"),
         "metrics": metrics, "source_status": sources, "blocking_failures": blocking,
+        "observations_sha256": hashlib.sha256(json.dumps([raw, log], sort_keys=True).encode()).hexdigest(),
         "warnings": warnings, "repair_hints": hints,
     }
 
@@ -991,7 +1069,7 @@ def run(input_path: Path, output_dir: Path, fixture_dir: Path | None = None) -> 
         active = {c["work_id"]: c["candidate_id"] for c in deduped}
         supplied = [dict(e, candidate_id=active[old_ids[e["candidate_id"]]]) for e in supplied
                     if old_ids.get(e["candidate_id"]) in active]
-    curated, themes, evidence = build_curated_and_themes(deduped, supplied, lab, site)
+    curated, themes, evidence = build_curated_and_themes(deduped, supplied, lab, site, raw)
     for row in curated["publications"]:
         row["baseline_tier"] = row["match_tier"]
     audit = build_publication_audit(plan, raw, curated, evidence, log)

@@ -201,6 +201,18 @@ One JSON object per line:
 4. Exclude historical stages, work predating `current_lab_start` and explicit non-contributions. For `cross_stage` require an affirmative current role. A preprint predating the group that later appeared in a journal triggers this check. A confirmed affiliation with supporting topic or lab listing can establish a current match. Incomplete but corroborated lab attribution can be `likely`. Unresolved evidence stays `ambiguous`.
 5. Record manual exclusions with `match_tier: "rejected"` and `match_rationale`. Set `reviewed: true` for curated edits to stage, role, methods or conservative downgrades. Reruns join decisions by `work_id`, independently of row order. Change the underlying evidence to resolve a contradiction.
 
+### Complete author lists and team-only contributions
+
+Set `match_evidence.authors_complete` to `true` only after checking the entire list. When the PI is absent the work is rejected for PI authorship. Truncated lists and compatible initials alone leave identity unresolved. A confirmed identifier or an exact match to `match_evidence.verified_alias` (a verified alternative full name) can resolve the name. Explicit contradictory evidence still vetoes attribution.
+
+A reviewer can record a current team contribution without PI authorship. Require one raw source row with all of the following fields.
+
+- `reviewed: true`, `research_stage: "current_lab"` and a `lab_contribution` of `led`, `co_led` or `collaboration`.
+- `match_evidence.authors_complete: true`, a nonempty list excluding the PI, no compatible initials or verified PI ID, and no contradictory author evidence from another source.
+- An HTTP(S) `match_evidence.team_contribution_url` and a nonempty `match_evidence.team_contribution_quote` explicitly identifying the group's work.
+
+Only the curator derives `team_only: true`. Raw flags have no effect. These entries have `author_identity` and `match_tier` set to `rejected` for PI credit and appear separately from PI-authored output. Never count them toward PI correspondence, seniority or theme sufficiency.
+
 ### Optional Match Evidence Fields
 
 The `match_evidence` object on each candidate may include the following OPTIONAL sub-fields. All are default-absent. Existing artifacts without them remain valid. The template runner does not populate them. Live retrieval should populate them whenever the source provides the data, to improve attribution confidence.
@@ -476,3 +488,7 @@ See `references/sources/funding/README.md` for optional global funding retrieval
 Google Scholar is excluded from automated search. It has no public API, enforces anti-automation measures unpredictably, and results are not reliably reproducible. It may be used as a manual fallback only (human-directed search, results copied into the pipeline). Agents must not perform automated Google Scholar queries.
 
 This exclusion is already recorded in `publication_search_plan.json` under `excluded_sources`. Live retrieval must maintain that record.
+
+## Revalidation
+
+The validator recomputes source coverage and audit metrics against current observations. New audits include `observations_sha256` for candidate and search-log records. Rerun curation and auditing after upstream edits before finalizing the report.

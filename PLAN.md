@@ -89,7 +89,7 @@ the latest commits on main. Never overwrite an intervening remote edit.
   recorded reasons and versions. Start with biomedical sciences, neuroscience,
   chemistry, computer science, mathematics, physics, engineering and social
   sciences. Test outside neuroscience and at field boundaries.
-- [ ] **F. Reports and release.** Align HTML, Markdown, index, validators,
+- [x] **F. Reports and release.** Align HTML, Markdown, index, validators,
   contracts, installation and both READMEs. Show source-linked evidence, coverage,
   uncertainty, dates and follow-up questions. Exercise a complete offline run
   from raw examples, a new-group case and a public-source case without committing
@@ -112,3 +112,22 @@ on main. Roll back by reverting the relevant commits in reverse dependency order
 - B · Verified identity conflicts, history and deduplication, search coverage, raw input preservation and synthetic sample links. Ignored runtime data outside standard directories as well.
 - D · Tested PI history, current-group contributions, recruitment, team and funding against sources. A new group with empty publication input passes as partial with distinct coverage states.
 - E · Wired the shared guide and eight optional field guides into input selection, profiles and manifests. Tested combined choices, unknown fields, portability and stale selections.
+- F · Verified the shared report sections, evidence links, index, reviewed rebuilds, installer copies and bilingual instructions.
+
+### Release verification and limits
+
+- Passed 73 automated tests on Python 3.12, the four synthetic example
+  validators, the report smoke test and the migration policy check.
+- Validated and installed each of the four distributions in a separate
+  temporary project. Built two offline packages per installation. Also
+  exercised the copied synthesis templates and finalization instructions.
+- Checked career attribution with a limited public-source example outside
+  the checkout. No investigation records are included. The test covers
+  supplied evidence through reporting, with incomplete source coverage.
+- Public-source retrieval, name resolution and interpretation remain agent
+  tasks. The release does not certify live availability of each database.
+  Check role-specific text manually for multilingual or ambiguous postings.
+  Rebuild after changing source observations. Finalization reuses existing
+  audits and Markdown, so update those alongside any editorial changes.
+- All tracked examples are synthetic. Keep investigation workspaces separate
+  from the source checkout, including private report packages and backups.

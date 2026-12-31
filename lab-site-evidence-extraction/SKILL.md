@@ -15,7 +15,7 @@ Extract only what the lab website or scoped supporting pages explicitly document
 - `lab_name` (required): Lab name from curated discovery.
 - `pi_name` (required): PI name from curated discovery.
 - `institution` (required): Institution name.
-- Optional: `extra_urls` (e.g., university HR job postings, Nature Careers, external faculty profile pages), or `labs.curated.json`, `evidence.jsonl`, `pages.jsonl` from a previous institution crawl run, or manually supplied lab identity evidence.
+- Optional: `extra_urls` (e.g., university HR job postings, public job boards, external faculty profile pages), or `labs.curated.json`, `evidence.jsonl`, `pages.jsonl` from a previous institution crawl run, or manually supplied lab identity evidence.
 
 ## Outputs
 

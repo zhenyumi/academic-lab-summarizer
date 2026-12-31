@@ -1,6 +1,9 @@
 ﻿from __future__ import annotations
 
 import argparse
+import hashlib
+from html.parser import HTMLParser
+from urllib.parse import unquote, urlsplit
 import runpy
 import json
 import re
@@ -247,6 +250,60 @@ def validate_report(path: Path, errors: list[str]) -> None:
             errors.append(f"report.md: missing required section '{section}'")
 
 
+class ReportLinks(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.anchors = set()
+        self.links = []
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        if values.get("id"):
+            self.anchors.add(values["id"])
+        if tag in ("link", "a") and values.get("href"):
+            self.links.append(values["href"])
+
+
+def check_package_files(folder, metadata, errors):
+    """Check local navigation and the exact evidence snapshot used for the HTML."""
+    parser = ReportLinks()
+    parser.feed((folder / "report.html").read_text(encoding="utf-8"))
+    parser.close()
+    for href in parser.links:
+        url = urlsplit(href)
+        if url.scheme in ("http", "https", "mailto"):
+            continue
+        if url.scheme or url.netloc:
+            errors.append(f"Unsupported link: {href}")
+        elif url.path:
+            target = (folder / unquote(url.path)).resolve()
+            if folder.resolve() not in target.parents or not target.is_file():
+                errors.append(f"Broken package link: {href}")
+        elif url.fragment and unquote(url.fragment) not in parser.anchors:
+            errors.append(f"Broken evidence link: {href}")
+
+    if metadata.get("schema_version") != 2:
+        return
+    artifacts = folder / "artifacts"
+    source = artifacts / "lab_summary_manifest.json"
+    if not source.is_file():
+        errors.append("Missing validated artifact manifest")
+        return
+    manifest = load_json(source)
+    if manifest.get("overall_status") != metadata.get("status") or metadata.get("status") not in ("completed", "partial"):
+        errors.append("Report status differs from the validated run")
+    for key in ("lab_id", "as_of", "pi_id", "publication_window", "publication_coverage",
+                "funding_coverage", "disciplines"):
+        if metadata.get(key) != manifest.get(key):
+            errors.append(f"Report metadata mismatch: {key}")
+    actual = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in artifacts.iterdir()
+              if f.is_file() and f != source and f.suffix in (".json", ".jsonl", ".md")}
+    if not actual or actual != manifest.get("validated_files"):
+        errors.append("Packaged evidence differs from validated files")
+    if hashlib.sha256((folder / "report.md").read_bytes()).hexdigest() != actual.get("report.md"):
+        errors.append("Markdown differs from validated report")
+
+
 def validate_report_package(report_dir: Path) -> list[str]:
     """Validate the canonical user-facing report package.
 
@@ -291,6 +348,11 @@ def validate_report_package(report_dir: Path) -> list[str]:
     if markdown_report and not (report_dir / str(markdown_report)).is_file():
         errors.append(f"report_manifest.json: markdown_report target not found: {markdown_report}")
 
+    if not errors:
+        try:
+            check_package_files(report_dir, manifest, errors)
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            errors.append(f"Cannot verify report package: {exc}")
     return errors
 
 
@@ -406,6 +468,7 @@ def validate_artifacts(artifact_dir: Path, sample_names: bool = False) -> list[s
                 "publication_trajectory": runner["extract_publication_trajectory"](
                     papers, profile["pi_name"], year, topics),
                 "funding_summary": runner["build_funding_summary"](website, papers, grants, year, observed),
+                "publication_sources": pub_audit.get("source_status", {}).get("sources", []),
                 "publication_coverage": pub_audit.get("source_status", {}).get("coverage", "unverified"),
                 "publication_window": (optional("publication_search_plan.json") or {}).get("year_range"),
                 "confirmed_publication_count": len(confirmed_ids),

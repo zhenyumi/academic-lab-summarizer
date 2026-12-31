@@ -63,6 +63,10 @@ class DossierPipeline(unittest.TestCase):
         self.call(SYN, "validate_lab_summary_artifacts", "--report-package", report)
         self.call(MAIN, "build_report_index", self.home)
         self.assertIn(report.name, (self.home / "reports/index.html").read_text())
+        snapshot = report / "artifacts/lab_profile.json"
+        snapshot.write_text("{}")
+        self.assertIn("Packaged evidence differs", self.call(
+            SYN, "validate_lab_summary_artifacts", "--report-package", report, fail=True))
         # Altering data requires fresh validation, even with unchanged audit files.
         profile["important_publications"][0]["candidate_id"] = 999999
         self.write("lab_profile.json", profile)

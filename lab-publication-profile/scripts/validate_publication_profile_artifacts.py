@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import runpy
 import sys
 from pathlib import Path
 from typing import Any
@@ -164,6 +165,8 @@ def _validate_curated(data: Any, candidates: list[dict[str, Any]] | None) -> lis
     if not isinstance(pubs, list):
         errors.append("publications.curated.json publications must be a list.")
         return errors
+    if any(not isinstance(pub, dict) for pub in pubs):
+        return ["publications.curated.json entries must be objects."]
     seen_ids: set[int] = set()
     raw = {c.get("candidate_id"): c for c in candidates or [] if type(c.get("candidate_id")) is int}
     used = set()
@@ -264,10 +267,11 @@ def _validate_audit(data: Any) -> list[str]:
     if "warnings" in data and not isinstance(data["warnings"], list):
         errors.append("publication_audit.json warnings must be a list.")
     metrics = data.get("metrics")
-    if isinstance(metrics, dict):
-        for field in ("abstract_coverage_ratio", "confirmed_likely_abstract_coverage_ratio"):
-            if field not in metrics:
-                errors.append(f"publication_audit.json metrics missing field: {field}")
+    if not isinstance(metrics, dict):
+        return errors + ["publication_audit.json metrics must be an object."]
+    for field in ("abstract_coverage_ratio", "confirmed_likely_abstract_coverage_ratio"):
+        if field not in metrics:
+            errors.append(f"publication_audit.json metrics missing field: {field}")
     ss = data.get("source_status")
     if not isinstance(ss, dict):
         errors.append("publication_audit.json missing source status object")
@@ -320,7 +324,9 @@ def _validate_themes(data: Any, curated: dict[str, Any] | None) -> list[str]:
         pubs_ref = theme.get("supporting_publications")
         if isinstance(pubs_ref, list) and not all(isinstance(p, int) for p in pubs_ref):
             errors.append(f"{label} supporting_publications must be a list of integer candidate IDs.")
-    if curated and isinstance(curated.get("publications"), list):
+    if isinstance(curated, dict) and isinstance(curated.get("publications"), list) and all(
+        isinstance(pub, dict) for pub in curated["publications"]
+    ):
         pub_ids = {p.get("candidate_id") for p in curated["publications"] if isinstance(p.get("candidate_id"), int)}
         ambiguous_ids = {
             p.get("candidate_id") for p in curated["publications"]
@@ -368,6 +374,45 @@ SAMPLE_NAME_MAP = {
     "publication_audit.json": "publication_audit.sample.json",
     "research_theme_profile.json": "research_theme_profile.sample.json",
 }
+
+
+def _check_observations(directory, sample, plan, raw, curated, evidence, audit):
+    """Replay source checks with the installed runner, never a script from the artifact directory."""
+    runner = runpy.run_path(str(Path(__file__).resolve().parents[1] / "templates/scripts/run_publication_profile.py"))
+    read = runner["read_json"]
+    identity = read(directory / ("lab_summary_input.sample.json" if sample else "lab_summary_input.json"), {})
+    lab = {**plan, **identity}
+    if lab["pi_name"] != plan["pi_name"] or lab.get("lab_id") != curated["lab_id"]:
+        return ["Mismatched PI or lab identity in publication inputs"]
+    errors = []
+    indexed = {row["candidate_id"]: row for row in raw}
+    for pub in curated["publications"]:
+        cid = pub["candidate_id"]
+        sources = [indexed[key] for key in pub.get("source_candidate_ids", [cid])]
+        excluded = pub["match_tier"] == "rejected" and pub.get("author_identity") == "rejected"
+        if any(runner["_pi_absent"](row, lab["pi_name"]) for row in sources) and not excluded:
+            errors.append(f"Candidate {cid} must exclude the PI based on a complete author list")
+        if pub.get("team_only"):
+            team = runner["team_source"](sources, lab)
+            if (not team or not excluded or pub["team_only"] is not True or pub.get("reviewed") is not True
+                    or any(pub.get(field) for field in ("pi_is_senior_author", "corresponding_author",
+                                                        "co_corresponding_author"))
+                    or pub.get("author_position") != "unknown"
+                    or any(pub.get(field) != team[field] for field in
+                           ("research_stage", "lab_contribution", "authors", "match_evidence"))):
+                errors.append(f"Unsupported team_only attribution for candidate {cid}")
+    if audit.get("schema_version") or "coverage" in audit["source_status"] or "observations_sha256" in audit:
+        log = runner["read_jsonl"](directory / ("publication_search_log.sample.jsonl" if sample
+                                                 else "publication_search_log.jsonl"))
+        expected = runner["build_publication_audit"](plan, raw, curated, evidence, log)
+        for field in ("metrics", "source_status", "year_range", "observations_sha256"):
+            if field == "observations_sha256" and field not in audit:
+                continue  # legacy audits predate source fingerprints
+            if audit.get(field) != expected[field]:
+                errors.append(f"Stale publication_audit.json {field}. Recompute after changing observations.")
+        if audit.get("status") == "pass" and expected["status"] != "pass":
+            errors.append("Publication audit omits unresolved limitations")
+    return errors
 
 
 def validate_dir(artifact_dir: Path, sample_names: bool = False) -> list[str]:
@@ -438,6 +483,12 @@ def validate_dir(artifact_dir: Path, sample_names: bool = False) -> list[str]:
             ids = {pub.get("candidate_id") for pub in pubs if isinstance(pub, dict) and type(pub.get("candidate_id")) is int}
             if any(type(e.get("candidate_id")) is not int or e["candidate_id"] not in ids for e in evidence_rows):
                 errors.append("Unresolvable candidate_id in publication_evidence.jsonl")
+    if not errors:
+        try:
+            errors.extend(_check_observations(artifact_dir, sample_names, plan_data, candidates,
+                                              curated_data, evidence_rows, audit_data))
+        except (OSError, KeyError, TypeError, ValueError, AttributeError) as exc:
+            errors.append(f"Invalid publication observations: {exc}")
     return errors
 
 
