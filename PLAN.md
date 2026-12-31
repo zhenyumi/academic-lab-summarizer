@@ -30,3 +30,77 @@ python academic-lab-summarizer/scripts/validate_lab_summary_manifest.py --exampl
 python academic-lab-summarizer/scripts/smoke_report_outputs.py
 python academic-lab-summarizer/scripts/check_migration_policy.py
 ```
+
+## Development plan · 2027-01 · evidence and career-aware profiles
+
+Baseline: `f48a10f`. Keep the four installable skills, a Python standard-library
+baseline and agent-directed retrieval. The objective is to help someone decide
+what a group has actually done, what its PI did in training, what resources and
+openings are documented, and what still needs to be asked. The same dossier
+should serve different research fields and different applicants.
+
+### Scope and decisions
+
+- Work on one known group. Keep lab discovery, personalized fit, applicant
+  ranking and cross-lab comparison outside this release. Preserve the report
+  directory and expose identifiers, observation date, data coverage, study
+  window, discipline context and schema version for a future comparison skill.
+- The agent gathers public sources, resolves ambiguity and reviews field-specific
+  claims. Scripts preserve evidence, compute reproducible summaries and enforce
+  consistency. A keyword alone cannot confirm a method, a mentor or an opening.
+- Preserve raw evidence, explicit exclusions and version links across reruns.
+  Mark absences precisely. An inaccessible service, an unsearched source and a
+  successful search with no matches are different outcomes. Do not fill missing
+  results from titles or infer grants, supervision or training from coauthorship.
+- Handle a newly independent PI even when the current group has no verifiable
+  papers. Separate personal authorship, project origin and current lab contribution.
+  Keep uncertain and prior-stage work out of current lab counts and techniques.
+- Maintain legacy example reading, four installer targets, local portability
+  and English/Chinese user instructions. Keep research records and personal
+  workspaces out of version control.
+
+### Implementation and acceptance checklist
+
+Each checkpoint below is a reviewable unit. Dependencies may be developed in
+parallel. Before publishing a checkpoint, run its focused tests and update this
+file. Resume from the first unchecked item after checking the actual diff and
+the latest commits on main. Never overwrite an intervening remote edit.
+
+- [ ] **A. Safe handoff and validation.** Read the real artifact directory by
+  default, keep explicit samples separate, and stop on missing or mismatched
+  inputs before writing. Enforce validation at the workflow boundary. Support
+  metadata-only work with explicit gaps. Test invalid, partial and complete runs.
+- [ ] **B. Publication evidence.** Verify PI identity before attribution, separate
+  author order and correspondence, preserve stage, role and reviewed exclusions.
+  Track versions, per-source observations before deduplication, retrieval limits
+  and unknowns. Correct OpenAlex funding fields. Test short surnames, namesakes,
+  changed affiliations, cross-year versions, reordered input and empty results.
+- [ ] **C. Website and positions.** Keep section, date and role context from
+  extraction to report. Resolve negatives, deadlines, mixed roles, fellowship
+  conditions, open-until-filled notices and later closures per posting. Reject
+  unsupported positives. Verify role summaries against the same evidence.
+- [ ] **D. Career, methods and resources.** Collect sourced training and faculty
+  events with partial dates, mentors, concurrent positions and research history.
+  Show research evolution, project roles, team and alumni destinations, method
+  ownership, grant timelines, PI roles, missing coverage and conflicts. Test
+  duplicate people/awards, historical work, expired funding and weak evidence.
+- [ ] **E. Discipline guides.** Load a general reference plus relevant field
+  files only. Support explicit and mixed disciplines, unknown-field fallback,
+  recorded reasons and versions. Start with biomedical sciences, neuroscience,
+  chemistry, computer science, mathematics, physics, engineering and social
+  sciences. Test outside neuroscience and at field boundaries.
+- [ ] **F. Reports and release.** Align HTML, Markdown, index, validators,
+  contracts, installation and both READMEs. Show source-linked evidence, coverage,
+  uncertainty, dates and follow-up questions. Exercise a complete offline run
+  from raw examples, a new-group case and a public-source case without committing
+  its research data. Run all regression, example, packaging and installer checks.
+  Record the actual verification scope and outstanding limitations.
+
+### Release checks
+
+In addition to the commands above, run
+`python3 -m unittest discover -s tests -v` and the four installers with
+`--validate` and a temporary `--project` target. Check report links and the
+installed workflow, including a second execution with preserved inputs. Verify
+the published tree against the tested files. Use ordinary fast-forward commits
+on main. Roll back by reverting the relevant commits in reverse dependency order.
