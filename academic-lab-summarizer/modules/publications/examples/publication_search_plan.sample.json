@@ -1,0 +1,67 @@
+{
+  "lab_id": "example-lab-001",
+  "lab_name": "Doe Example Lab",
+  "pi_name": "Jane Doe",
+  "institution": "Example University",
+  "biomedical_relevant": true,
+  "year_range": [
+    2021,
+    2026
+  ],
+  "search_sources": [
+    {
+      "source": "openalex",
+      "tier": 1,
+      "role": "primary",
+      "rationale": "Default primary search source."
+    },
+    {
+      "source": "semantic_scholar",
+      "tier": 1,
+      "role": "supplementary",
+      "rationale": "Default primary search source."
+    },
+    {
+      "source": "pubmed",
+      "tier": 1,
+      "role": "conditional_primary",
+      "rationale": "PubMed is required for a biomedical search."
+    },
+    {
+      "source": "crossref",
+      "tier": 2,
+      "role": "verification",
+      "rationale": "Use when additional coverage or bibliographic verification is needed."
+    },
+    {
+      "source": "arxiv",
+      "tier": 2,
+      "role": "supplementary",
+      "rationale": "Use when additional coverage or bibliographic verification is needed."
+    },
+    {
+      "source": "biorxiv",
+      "tier": 1,
+      "role": "supplementary",
+      "rationale": "Check bioRxiv for relevant preprints alongside biomedical indexing services."
+    },
+    {
+      "source": "medrxiv",
+      "tier": 2,
+      "role": "supplementary",
+      "rationale": "Use when additional coverage or bibliographic verification is needed."
+    },
+    {
+      "source": "lab_website",
+      "tier": 0,
+      "role": "primary_context",
+      "rationale": "Check website publication references as leads. Verify authorship and project origin separately."
+    }
+  ],
+  "excluded_sources": [
+    {
+      "source": "google_scholar",
+      "reason": "Not recommended as automated primary source."
+    }
+  ]
+}

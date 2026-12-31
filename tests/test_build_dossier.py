@@ -147,3 +147,66 @@ class BuildDossier(unittest.TestCase):
             self.write(name, {"lab_id": "foreign"})
         self.assertIn("lab_id", self.invoke(fail=True))
         self.assertFalse(self.reports.exists())
+
+    def test_check_identifies_next_action_without_changing_any_file(self):
+        self.folder.mkdir(parents=True)
+        self.assertIn("lab_summary_input.json", self.invoke("--check", fail=True))
+        self.assertFalse(list(self.folder.iterdir()))
+        self.invoke("--example")
+        identity = self.read("lab_summary_input.json")
+        self.write("lab_summary_input.json", dict(identity, identity_status="ambiguous"))
+        self.assertIn("unresolved PI identity", self.invoke("--check", fail=True))
+        self.write("lab_summary_input.json", identity)
+        pages = self.folder / "lab_pages.jsonl"
+        first = pages.read_text(encoding="utf-8-sig").splitlines()[0] + "\n"
+        pages.write_text(first + "{invalid\n")
+        original = {p.name: p.read_bytes() for p in self.folder.iterdir() if p.is_file()}
+        error = self.invoke("--check", fail=True)
+        self.assertIn("lab_pages.jsonl line 2, column", error)
+        self.assertNotIn("Traceback", error)
+        self.assertEqual(original, {p.name: p.read_bytes() for p in self.folder.iterdir() if p.is_file()})
+        pages.write_text(first * 2)
+        self.assertIn("line 2: duplicate page_id", self.invoke("--check", fail=True))
+        self.assertEqual(len(list(self.reports.iterdir())), 1)
+
+    def test_durable_review_and_recovery_from_a_generated_file_edit(self):
+        self.invoke("--example")
+        generated = self.read("research_theme_profile.json")
+        generated["research_themes"][0]["description"] = "Edited synthetic description."
+        self.write("research_theme_profile.json", generated)
+        self.assertIn("--prepare-review", self.invoke(fail=True))
+        self.invoke("--prepare-review")
+        review = self.read("theme_review.json")
+        self.assertEqual(review["themes"][0]["description"], "Edited synthetic description.")
+        self.assertIn("already exists", self.invoke("--prepare-review", fail=True))
+        self.assertEqual(self.read("theme_review.json"), review)
+
+        revised = "Reviewed description of synthetic observations."
+        review["themes"][0]["description"] = revised
+        self.write("theme_review.json", review)
+        self.assertIn("full build", self.invoke("--finalize-only", fail=True))
+        self.invoke()
+        self.assertEqual(self.read("research_theme_profile.json")["theme_source"], "reviewed")
+        self.assertIn(revised, json.dumps(self.read("lab_profile.json")["research_themes"]))
+        self.assertIn(revised, (self.folder / "report.md").read_text())
+        self.assertTrue(any(revised in file.read_text() for file in self.reports.glob("*/report.html")))
+        review["themes"][0]["supporting_work_ids"] = ["doi:10.0000/missing"]
+        self.write("theme_review.json", review)
+        self.assertIn("theme", self.invoke("--check", fail=True).lower())
+        self.assertEqual(self.read("theme_review.json"), review)
+        self.assertEqual(len(list(self.reports.iterdir())), 2)
+
+    def test_finalization_rechecks_all_audits_and_preserves_the_last_package(self):
+        self.invoke("--example")
+        package, = self.reports.iterdir()
+        html = (package / "report.html").read_bytes()
+        for filename in ("lab_site_audit.json", "publication_audit.json", "lab_summary_audit.json"):
+            with self.subTest(audit=filename):
+                original = (self.folder / filename).read_bytes()
+                audit = self.read(filename)
+                audit["metrics"][next(iter(audit["metrics"]))] = 999
+                self.write(filename, audit)
+                self.invoke("--finalize-only", fail=True)
+                (self.folder / filename).write_bytes(original)
+                self.assertEqual([package], list(self.reports.iterdir()))
+                self.assertEqual(html, (package / "report.html").read_bytes())

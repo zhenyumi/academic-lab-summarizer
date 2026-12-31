@@ -5,7 +5,7 @@ import importlib.util
 from pathlib import Path
 import unittest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "lab-profile-synthesis/templates/scripts/run_lab_profile_synthesis.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "academic-lab-summarizer/modules/synthesis/scripts/run_lab_profile_synthesis.py"
 SPEC = importlib.util.spec_from_file_location("profile_runner", SCRIPT)
 runner = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(runner)

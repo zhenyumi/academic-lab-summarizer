@@ -86,6 +86,8 @@ publications.curated*.json
 publication_audit.json
 funding_records.jsonl
 discipline_context.json
+theme_review.json
+review-backups/
 research_theme_profile.json
 position_signals.json
 lab_summary_assessment.json

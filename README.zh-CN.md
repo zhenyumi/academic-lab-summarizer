@@ -2,77 +2,45 @@
 
 [English](README.md)
 
-从实验室主页或 PI 公开履历出发，调查一个已知研究组。报告分开呈现 PI 过往经历、现组成果和合作贡献，列出招聘与经费证据，最后整理仍需向团队核实的问题。
+从实验室官网或 PI 的机构主页出发，调查一个已知课题组。报告区分 PI 在读博、博士后等阶段的工作与当前团队的成果，列出成员、研究方法、经费、招聘信息、来源和待核实的问题。
 
-## 让 Agent 调查一个实验室
+## 让 Agent 开始调查
 
-把仓库和实验室主页或 PI 官方简介链接交给 Agent。仓库里的四个技能目录保持同级，由[主流程说明](academic-lab-summarizer/SKILL.md)串联。
+把[完整的 skill 目录](academic-lab-summarizer/)交给 Agent，替换下面的官网链接即可。
 
 ```text
-请阅读 academic-lab-summarizer/SKILL.md，调查 <官方页面链接>。
-请分开整理 PI 过往经历和现组成果，核实当前招聘与经费情况，
-给出信息来源，并标出仍需核实的内容。
+请阅读 academic-lab-summarizer/SKILL.md，调查 <官网链接>。
+区分 PI 建组前的经历和当前团队主导的工作。
+核实招聘与经费，附上证据来源，指出哪些信息还不能确认。
 ```
 
-Agent 负责查阅公开资料，Python 脚本离线处理已收集的证据，生成 HTML 和 Markdown 报告。
+Agent 负责访问公开来源，本地脚本负责检查记录并生成 Markdown、HTML 和历史报告索引。每个课题组的工作文件都放在仓库之外。调查范围限定为单个课题组，不收集申请人资料，也不做跨组排名。
 
-## 试跑离线示例
+## 离线试跑
 
-在仓库根目录运行以下命令。示例会在临时工作区生成虚构报告，并打印报告和索引路径。
+在仓库根目录运行以下命令。示例数据全部虚构，运行结束后会打印报告和索引的路径。
 
 ```bash
 workspace=$(mktemp -d)
 out="$workspace/lab_summaries/example-lab-001"
-python3 academic-lab-summarizer/scripts/build_dossier.py "$out" --example
+cli="academic-lab-summarizer/scripts/build_dossier.py"
+python3 "$cli" "$out" --example
 ```
 
-## 怎样读报告
+## 查阅调查流程
 
-| 关心的问题 | 报告中的依据 |
+从[主流程](academic-lab-summarizer/SKILL.md)开始，按需查阅[输入格式和出错处理](academic-lab-summarizer/references/input.md)及[各学科指南](academic-lab-summarizer/references/disciplines/index.md)。三个内部模块共用同一个入口，请保留完整目录。
+
+| 阶段 | 重点核实 |
 |---|---|
-| PI 以前在哪里做研究？ | 博士、博后、曾任职机构、所在实验室、已证实的导师、重叠任职和历史成果。共同署名不足以确认师承。 |
-| 现组实际做了什么？ | 分别检查作者身份、最早版本、研究阶段和团队贡献。团队参与但 PI 未署名的已核实工作单列。年度主题只统计可归属的现组论文。 |
-| 加入后能学到什么？ | 区分组内技术、平台服务、合作者完成的工作和待核实的提及。校友去向仅覆盖有记录的人。 |
-| 现在有职位吗？ | 分岗位核对公告日期、截止日期、最近核验、后续关闭通知、申请方式和自筹经费条件。混合语言和无日期的通知需要复核原文。 |
-| 经费能否支持招聘？ | 列出项目起止时间、PI 角色、状态和冲突。论文致谢与机构支持无法单独证明有招聘预算。 |
+| [网站证据](academic-lab-summarizer/modules/site/guide.md) | PI 身份、导师关系、任职时间、招聘公告与截止日期 |
+| [论文与经费](academic-lab-summarizer/modules/publications/guide.md) | 署名、最早版本、项目分工、检索覆盖范围和资助状态 |
+| [报告综合](academic-lab-summarizer/modules/synthesis/guide.md) | 研究主题及其引用、存疑结论、信息缺口和最终报告 |
 
-[学科目录](academic-lab-summarizer/references/disciplines/index.md)提供一份通用指南和八份专业指南。跨学科项目可以组合选用，并记录理由和版本。PubMed 和 bioRxiv 的检索策略由独立的 `biomedical_relevant` 字段控制。
+用 `--check` 在临时目录中试跑。新组可能只有部分信息，解读空结果前要核对检索日志。首次调整研究主题时，用 `--prepare-review` 创建可编辑的复核文件。证据或主题有变化时重新构建。仅修改已有报告的说明文字时，才使用 `--finalize-only`。
 
-## 工作流程
+从四个 skill 的旧版迁移时，只需使用上面的单个目录。已生成的报告包仍可阅读。若要重新发布旧工作区的报告，请先用原始记录重新构建，更新审计结果。
 
-| 模块 | 职责 |
-|---|---|
-| [academic-lab-summarizer](academic-lab-summarizer/usage-guide.md) | 选读学科指南、检查各步结果、打包并索引报告 |
-| [lab-site-evidence-extraction](lab-site-evidence-extraction/references/lab-site-evidence-contract.md) | 记录网页上下文、来源、时间、人员和招募信息 |
-| [lab-publication-profile](lab-publication-profile/references/publication-profile-contract.md) | 保存原始检索记录、合并论文版本、判断归属、审计覆盖度，另附[经费来源说明](lab-publication-profile/references/sources/funding/README.md) |
-| [lab-profile-synthesis](lab-profile-synthesis/references/lab-profile-synthesis-contract.md) | 汇总履历、研究轨迹和证据缺口，生成报告 |
+运行 `python3 -m unittest discover -s tests -v` 可执行离线测试。
 
-对已收集的资料，按[输入约定](academic-lab-summarizer/references/academic-lab-summarizer-contract.md)把文件放到仓库外的私有目录 `<workspace>/lab_summaries/<lab_id>/`，将 `out` 设为该路径。建议显式设置 `as_of`，方便复现时效判断。
-
-```bash
-python3 academic-lab-summarizer/scripts/build_dossier.py "$out"
-# 人工精修并更新受影响的审计后，只复核和打包
-python3 academic-lab-summarizer/scripts/build_dossier.py "$out" --finalize-only
-```
-
-完整构建会先在临时副本中校验，将被替换的旧输出备份到 `review-backups/`。人工复核过的论文条目标记 `reviewed: true`。仅打包时沿用已有的 Markdown 和审计文件，所以人工修改需要同步维护结构化数据、正文与审计结果。
-
-打开 `reports/index.html` 查看各次报告。新组可以生成证据有限的 `partial` 报告。遇到空结果，先核对该来源是否检索成功。评估标签描述资料覆盖度。本工作流只处理单个已知研究组，不做实验室发现、个人匹配或多组排名。
-
-**隐私**　仓库中仅使用虚构示例。调查资料、原始证据、生成报告、备份和凭据应保存在仓库外。报告包附带来源记录，可能含公开联系方式，分享前请检查内容。
-
-## 验证
-
-```bash
-python3 -m unittest discover -s tests -v
-python3 lab-site-evidence-extraction/scripts/validate_lab_site_artifacts.py --examples
-python3 lab-publication-profile/scripts/validate_publication_profile_artifacts.py --examples
-python3 lab-profile-synthesis/scripts/validate_lab_summary_artifacts.py --examples
-python3 academic-lab-summarizer/scripts/validate_lab_summary_manifest.py --examples
-python3 academic-lab-summarizer/scripts/smoke_report_outputs.py
-python3 academic-lab-summarizer/scripts/check_migration_policy.py
-```
-
-## 许可
-
-[MIT](LICENSE)
+[MIT 许可证](LICENSE)

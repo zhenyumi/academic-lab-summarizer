@@ -26,7 +26,7 @@ Record IDs and a brief public-evidence rationale in `lab_summary_input.json`. Th
 }
 ```
 
-Run `python3 academic-lab-summarizer/scripts/select_disciplines.py <artifact_dir>`. Read the printed paths and check `discipline_context.json` for warnings. A shared `discipline_reason` string also works. With no explicit choices, `biomedical_relevant: true` adds biomedical sciences. Explicit choices take precedence. Selection leaves the publication search policy unchanged. Missing or unknown specialist guides fall back to general guidance. If the selector is unavailable in a standalone worker, read the supplied guides by path and disclose missing guidance in its audit.
+Run the readiness check in [the main workflow](../../SKILL.md). Read the printed guides. The saved report records their versions, reasons and any selection warnings. A shared `discipline_reason` string also works. With no explicit choices, `biomedical_relevant: true` adds biomedical sciences. Missing or unknown specialist guides fall back to general guidance.
 
 Apply each specialist guide to relevant work only. A paper using a public dataset may need different checks from the project that collected it. If two conventions conflict, inspect the primary contribution evidence and leave unresolved roles unknown. Guide files are review instructions and cannot serve as evidence for an individual lab.
 

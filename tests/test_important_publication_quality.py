@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RUNNER_PATH = ROOT / "lab-profile-synthesis" / "templates" / "scripts" / "run_lab_profile_synthesis.py"
+RUNNER_PATH = ROOT / "academic-lab-summarizer/modules/synthesis" / "scripts" / "run_lab_profile_synthesis.py"
 
 
 def load_runner():

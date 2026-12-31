@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 class SyntheticExamples(unittest.TestCase):
     def test_reserved_hosts_and_dummy_identifiers(self):
-        for path in Path(__file__).resolve().parents[1].glob("*/examples/*.sample.*"):
+        for path in Path(__file__).resolve().parents[1].glob("academic-lab-summarizer/**/examples/*.sample.*"):
             contents = path.read_text(encoding="utf-8-sig")
             for url in re.findall(r'https?://[^\s"<>]+', contents):
                 with self.subTest(example=path.name, url=url):

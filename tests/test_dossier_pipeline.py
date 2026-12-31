@@ -8,9 +8,9 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SITE = "lab-site-evidence-extraction"
-PUB = "lab-publication-profile"
-SYN = "lab-profile-synthesis"
+SITE = "academic-lab-summarizer/modules/site"
+PUB = "academic-lab-summarizer/modules/publications"
+SYN = "academic-lab-summarizer/modules/synthesis"
 MAIN = "academic-lab-summarizer"
 
 
@@ -26,7 +26,7 @@ class DossierPipeline(unittest.TestCase):
         self.args = ("--input", self.inp, "--out", self.directory)
 
     def call(self, skill, name, *args, fail=False):
-        folder = "scripts" if name.startswith("validate_") else "templates/scripts"
+        folder = "scripts"
         cmd = [sys.executable, ROOT / skill / folder / (name + ".py"), *args]
         result = subprocess.run(cmd, capture_output=True, text=True)
         self.assertEqual(fail, result.returncode != 0, result.stdout + result.stderr)

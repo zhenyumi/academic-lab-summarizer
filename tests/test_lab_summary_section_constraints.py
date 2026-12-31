@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VALIDATOR_PATH = ROOT / "lab-profile-synthesis" / "scripts" / "validate_lab_summary_artifacts.py"
+VALIDATOR_PATH = ROOT / "academic-lab-summarizer/modules/synthesis" / "scripts" / "validate_lab_summary_artifacts.py"
 
 
 def load_validator():

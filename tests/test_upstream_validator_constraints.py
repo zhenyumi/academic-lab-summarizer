@@ -6,8 +6,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SITE_VALIDATOR_PATH = ROOT / "lab-site-evidence-extraction" / "scripts" / "validate_lab_site_artifacts.py"
-PUB_VALIDATOR_PATH = ROOT / "lab-publication-profile" / "scripts" / "validate_publication_profile_artifacts.py"
+SITE_VALIDATOR_PATH = ROOT / "academic-lab-summarizer/modules/site" / "scripts" / "validate_lab_site_artifacts.py"
+PUB_VALIDATOR_PATH = ROOT / "academic-lab-summarizer/modules/publications" / "scripts" / "validate_publication_profile_artifacts.py"
 
 
 def load_module(path: Path, name: str):

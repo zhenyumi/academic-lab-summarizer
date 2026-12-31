@@ -9,11 +9,12 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SITE = ROOT / "lab-site-evidence-extraction"
-IMPORT = runpy.run_path(str(SITE / "templates/scripts/run_lab_site_extraction.py"))["run"]
+SITE = ROOT / "academic-lab-summarizer/modules/site"
+IMPORT = runpy.run_path(str(SITE / "scripts/run_lab_site_extraction.py"))["run"]
+AUDIT = runpy.run_path(str(SITE / "scripts/audit_lab_site_evidence.py"))["audit"]
 CHECK = runpy.run_path(str(SITE / "scripts/validate_lab_site_artifacts.py"))["validate_dir"]
 POSITIONS = runpy.run_path(str(
-    ROOT / "lab-profile-synthesis/templates/scripts/run_lab_profile_synthesis.py"
+    ROOT / "academic-lab-summarizer/modules/synthesis/scripts/run_lab_profile_synthesis.py"
 ))["build_position_signals"]
 TODAY = "2027-01-01"
 
@@ -97,7 +98,10 @@ class SiteImport(unittest.TestCase):
             raw = evidence.read_bytes()
             IMPORT(inp, out)
             self.assertEqual(evidence.read_bytes(), raw)
-            (out / "lab_site_audit.json").write_bytes((SITE / "examples/lab_site_audit.sample.json").read_bytes())
+            audit = out / "lab_site_audit.json"
+            audit.write_bytes((SITE / "examples/lab_site_audit.sample.json").read_bytes())
+            self.assertIn("observations_sha256", " ".join(CHECK(out)))
+            audit.write_text(json.dumps(AUDIT(out)))
             self.assertEqual(CHECK(out), [])
             rows[0]["evidence_id"] = 102
             rows[3]["application_deadline"] = "2027-02-30"

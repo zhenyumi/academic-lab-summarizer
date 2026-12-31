@@ -1,0 +1,43 @@
+{
+  "status": "partial",
+  "observations_sha256": "f5a66a4860a99aa9faead316ce5fc222b83a8d3a1ee9772ee3c8402c26c6d355",
+  "metrics": {
+    "pages_fetched": 5,
+    "successful_pages": 4,
+    "evidence_items": 6,
+    "research_direction_items": 1,
+    "extracted_research_direction_items": 1,
+    "position_signal_items": 2,
+    "pi_info_items": 1,
+    "lab_member_items": 0,
+    "alumni_items": 0,
+    "funding_signal_items": 0,
+    "weak_evidence_ratio": 0.33,
+    "pi_info_complete": true,
+    "quality_counts": {
+      "research_description": 2,
+      "profile_snippet": 1,
+      "link_text_only": 2,
+      "none": 1
+    },
+    "claim_type_counts": {
+      "research_direction": 1,
+      "pi_info": 1,
+      "lab_url": 1,
+      "position_signal": 2,
+      "other": 1
+    }
+  },
+  "blocking_failures": [],
+  "warnings": [
+    "1 position signal(s) rely on link text alone.",
+    "1 evidence item(s) have unavailable/skipped extraction status.",
+    "1 position signal(s) use generic join-us language only."
+  ],
+  "repair_hints": [
+    {
+      "field": "position_signal",
+      "suggestion": "Look for specific position descriptions, deadlines, or application instructions before confirming hiring."
+    }
+  ]
+}

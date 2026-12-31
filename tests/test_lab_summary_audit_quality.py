@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-AUDIT_PATH = ROOT / "lab-profile-synthesis" / "templates" / "scripts" / "audit_lab_summary.py"
+AUDIT_PATH = ROOT / "academic-lab-summarizer/modules/synthesis" / "scripts" / "audit_lab_summary.py"
 
 
 def load_audit_module():

@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILDER_PATH = ROOT / "lab-profile-synthesis" / "templates" / "scripts" / "build_lab_summary_html.py"
+BUILDER_PATH = ROOT / "academic-lab-summarizer/modules/synthesis" / "scripts" / "build_lab_summary_html.py"
 
 
 def load_builder():

@@ -1,4 +1,4 @@
-﻿interface:
+interface:
   display_name: "Academic Lab Summarizer"
-  short_description: "Orchestrate lab summary on a single lab"
-  default_prompt: "Use $academic-lab-summarizer to orchestrate a full academic lab summary, connecting site evidence extraction, publication profiling, and lab profile synthesis into one workflow."
+  short_description: "Investigate one lab with dated, source-linked evidence"
+  default_prompt: "Use $academic-lab-summarizer to investigate one academic group. Verify the PI, distinguish earlier work from current contributions and report evidence gaps."

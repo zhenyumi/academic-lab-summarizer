@@ -1,0 +1,46 @@
+# One group per workspace
+
+## Identity
+
+Create `<private workspace>/lab_summaries/<lab_id>/lab_summary_input.json`. Keep `lab_id` stable and identical to its directory name. Use the same folder throughout an investigation. The example below matches the two collection guides. It is fictional. Use actual verified facts in live work.
+
+```json
+{
+  "lab_id": "example-group",
+  "pi_name": "Example Investigator",
+  "institution": "Example Institute",
+  "lab_name": "Example Research Group",
+  "lab_url": "https://example.org/group",
+  "identity_status": "verified",
+  "as_of": "2030-01-15",
+  "disciplines": ["engineering", "computer-science"],
+  "discipline_reason": "The group describes prototypes and simulation software.",
+  "biomedical_relevant": false
+}
+```
+
+- Use `identity_status: "verified"` only after checking the official PI and group. If unresolved, pause. Omitted status is accepted for existing workspaces.
+- Use an actual calendar date for `as_of`. Include optional `current_lab_start` only with appointment evidence. Use the precision the source provides. Do not infer a start date from the first paper.
+- Optional `year_range` contains two inclusive years in order. Default is the observation year and five earlier years. `extra_urls` lists scoped public pages. `pi_id` or `orcid` can record verified author identifiers.
+- Choose one or more [discipline IDs](disciplines/index.md). The general guide always applies. The separate boolean `biomedical_relevant` controls which databases must be checked.
+
+## Recovery
+
+Use `python3 "$cli" "$out" --check` from [the workflow](../SKILL.md) at any point. It reports incomplete inputs first. A complete dry run builds a temporary report, validates it and discards it. It makes no web requests. A `READY` result describes file consistency. Review the underlying evidence even when every automated check passes.
+
+| Observation | Next action |
+|---|---|
+| Wrong PI or directory ID | Stop. Find the correct workspace. Never change foreign records to force a match. |
+| Missing input or invalid JSON | Use the named file and line. JSONL is one object per line without enclosing brackets or Markdown fences. |
+| No research prose | Follow the explicit gap example in the [site guide](../modules/site/guide.md). |
+| No current publications | Keep raw history and log all searches. An empty candidate file is valid. A failed search cannot establish zero papers. |
+| Unsearched or failed funding lookup | Leave the funding file absent and disclose the gap. An empty file means a successful empty search. |
+| Unsupported theme citation | Check stable work IDs and site evidence against the current sources. Fix the review. Never restore an excluded paper just to pass validation. |
+| Interrupted run | Keep raw records. Check the previous report date. Fix the first error and rerun. A failed build leaves the last successful package in place. |
+
+## Which files to edit
+
+1. Correct facts in the inputs. Preserve raw source observations. Mark deliberate curation decisions in `publications.curated.json` with `reviewed: true` and justify them. Rebuild.
+2. Put reviewed interpretations in `theme_review.json`. The [publication guide](../modules/publications/guide.md) gives the fields. Keep stable work IDs across renumbering. Do not repurpose a site evidence ID for another claim.
+3. Use `--finalize-only` for limited editorial changes to the existing Markdown, such as appending a note. This rechecks the existing snapshot and does not regenerate the analysis. Changes to source data, reviews or attributions require a full build.
+4. Keep `review-backups/`, reports and raw records private. The output package includes evidence. Verify that its observation date, sources and warnings describe this run before sharing.

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 
-ROOT = Path(__file__).resolve().parents[1] / "lab-publication-profile"
+ROOT = Path(__file__).resolve().parents[1] / "academic-lab-summarizer/modules/publications"
 
 
 def load(path):
@@ -17,7 +17,7 @@ def load(path):
     return module
 
 
-runner = load(ROOT / "templates/scripts/run_publication_profile.py")
+runner = load(ROOT / "scripts/run_publication_profile.py")
 validator = load(ROOT / "scripts/validate_publication_profile_artifacts.py")
 LAB = {"lab_id": "synthetic", "pi_name": "Wren Al", "institution": "Example University",
        "lab_name": "Example Lab", "as_of": "2030-01-01", "current_lab_start": "2028-01"}
@@ -58,6 +58,126 @@ class PublicationReliability(unittest.TestCase):
 
     def read(self, filename):
         return json.loads((self.d / filename).read_text())
+
+    def review(self, **changes):
+        theme = {
+            "name": "Synthetic direction", "description": "Review of the example model.",
+            "confidence": "medium", "supporting_work_ids": ["doi:10.0000/example.1"],
+            **changes,
+        }
+        review = self.d / "theme_review.json"
+        review.write_text(json.dumps({"lab_id": LAB["lab_id"], "themes": [theme]}))
+        return review
+
+    def test_theme_review_tracks_stable_work_after_candidate_renumbering(self):
+        review = self.review()
+        original = review.read_bytes()
+        self.execute([paper(), paper(2)])
+        result = self.read("research_theme_profile.json")
+        self.assertEqual("reviewed", result["theme_source"])
+        self.assertEqual([1], result["research_themes"][0]["supporting_publications"])
+        self.execute([paper(2, candidate_id=1), paper(1, candidate_id=27)])
+        theme = self.read("research_theme_profile.json")["research_themes"][0]
+        self.assertEqual("Synthetic direction", theme["name"])
+        self.assertEqual(1, theme["theme_id"])
+        self.assertEqual([27], theme["supporting_publications"])
+        self.assertEqual(original, review.read_bytes())
+
+    def test_review_rejects_stale_identity_and_any_ineligible_work(self):
+        self.review()
+        self.execute([paper()])
+        original = (self.d / "research_theme_profile.json").read_bytes()
+        for row in (paper(2), paper(research_stage="postdoc"), paper(year=2027),
+                    paper(research_stage="cross_stage"), paper(lab_contribution="none"),
+                    paper(match_tier="rejected"), paper(authors=["W. Al"])):
+            self.raw.write_text(json.dumps(row))
+            with self.subTest(row=row), self.assertRaisesRegex(ValueError, "theme_review.json"):
+                runner.run(self.identity, self.d)
+            self.assertEqual(original, (self.d / "research_theme_profile.json").read_bytes())
+        self.raw.write_text(json.dumps(paper()))
+        reviewed = self.read("publications.curated.json")
+        reviewed["publications"][0].update(match_tier="rejected", reviewed=True)
+        (self.d / "publications.curated.json").write_text(json.dumps(reviewed))
+        with self.assertRaisesRegex(ValueError, "ineligible work"):
+            runner.run(self.identity, self.d)
+
+    def test_previous_review_cannot_erase_a_newly_verified_training_stage(self):
+        self.review()
+        self.execute([paper(research_stage="current_lab", reviewed=True)])
+        self.raw.write_text(json.dumps(paper(research_stage="phd")))
+        with self.assertRaisesRegex(ValueError, "ineligible work"):
+            runner.run(self.identity, self.d)
+
+    def test_site_only_theme_is_a_plan_without_publication_credit(self):
+        site = self.d / "lab_site_evidence.jsonl"
+        observation = {
+            "lab_id": LAB["lab_id"], "evidence_id": 7, "claim_type": "research_direction",
+            "source_url": "https://example.org/group", "evidence_quality": "research_description",
+            "extraction_status": "extracted", "snippet": "Our group plans to study synthetic models.",
+        }
+        site.write_text(json.dumps(observation))
+        self.review(supporting_work_ids=[], supporting_site_evidence_ids=[7])
+        audit = self.execute([])
+        self.assertEqual("partial", audit["status"])
+        self.assertFalse(audit["metrics"]["sufficient"])
+        result = self.read("research_theme_profile.json")
+        self.assertTrue(result["insufficient_evidence"])
+        self.assertEqual([], result["research_themes"][0]["supporting_publications"])
+        self.assertEqual([7], result["research_themes"][0]["supporting_site_evidence_ids"])
+        for change in ({"lab_id": "another-group"}, {"evidence_id": 9}, {"snippet": " "},
+                       {"claim_type": "pi_info"}, {"extraction_status": "unavailable"},
+                       {"evidence_quality": "link_text_only"}, {"research_stage": "previous_lab"},
+                       {"section_path": "Previous research"}):
+            site.write_text(json.dumps(dict(observation, **change)))
+            with self.subTest(change=change):
+                self.assertTrue(validator.validate_dir(self.d))
+                with self.assertRaises(ValueError):
+                    runner.run(self.identity, self.d)
+
+    def test_review_needs_valid_supported_themes(self):
+        self.raw.write_text(json.dumps(paper()))
+        for invalid in ({"name": " "}, {"description": None}, {"confidence": "possibly"},
+                        {"supporting_work_ids": [1]}, {"supporting_work_ids": []},
+                        {"supporting_work_ids": ["doi:10.0000/example.1"] * 2},
+                        {"supporting_work_ids": [None]}, {"supporting_site_evidence_ids": [True]},
+                        {"supporting_publications": [1]}):
+            self.review(**invalid)
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "theme_review.json"):
+                runner.run(self.identity, self.d)
+        for value in (None, [], {}, {"lab_id": "other", "themes": []}, {"lab_id": LAB["lab_id"]}):
+            (self.d / "theme_review.json").write_text(json.dumps(value))
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "theme_review.json"):
+                runner.run(self.identity, self.d)
+        self.assertFalse((self.d / "publications.curated.json").exists())
+
+    def test_validation_recomputes_automatic_and_reviewed_themes(self):
+        for reviewed in (False, True):
+            if reviewed:
+                self.review()
+            self.execute([paper()])
+            result = self.read("research_theme_profile.json")
+            result["research_themes"][0]["description"] = "Unreviewed replacement"
+            (self.d / "research_theme_profile.json").write_text(json.dumps(result))
+            self.assertTrue(any("theme_review.json" in msg for msg in validator.validate_dir(self.d)))
+        self.execute([paper()])
+        review = self.review(name="Changed on disk")
+        self.assertTrue(validator.validate_dir(self.d))
+        review.unlink()
+        self.assertTrue(validator.validate_dir(self.d))
+
+    def test_stale_publication_audit_cannot_omit_limitations_or_stop_checks(self):
+        self.execute([paper()])
+        path = self.d / "publication_audit.json"
+        actual = self.read(path.name)
+        for change in ({"warnings": []}, {"status": "pass"}, {"repair_hints": []},
+                       {"observations_sha256": None}, {"blocking_failures": ["Invented"]}):
+            path.write_text(json.dumps(dict(actual, **change)))
+            with self.subTest(change=change):
+                self.assertTrue(validator.validate_dir(self.d))
+        self.assertEqual(runner.build_publication_audit(
+            self.read("publication_search_plan.json"), [paper()], self.read("publications.curated.json"),
+            runner.read_jsonl(self.d / "publication_evidence.jsonl"), []
+        ), actual)
 
     def test_short_surname_and_same_name_need_corroboration(self):
         self.assertEqual(classify(paper(authors=["Alice Example"]))["author_identity"], "ambiguous")
@@ -204,6 +324,13 @@ class PublicationReliability(unittest.TestCase):
             rejected = [r for r in rows if r["match_tier"] == "rejected"]
             self.assertEqual([r["doi"] for r in rejected], [paper()["doi"]])
             self.assertEqual(rejected[0]["match_rationale"], "Excluded by reviewer.")
+
+    def test_missing_results_cannot_become_a_verified_empty_search(self):
+        log = self.d / "publication_search_log.jsonl"
+        log.write_text(json.dumps({"source": "openalex", "outcome": "success"}) + "\n")
+        with self.assertRaisesRegex(ValueError, "openalex reports success"):
+            self.execute([])
+        self.assertEqual(self.execute([paper()])["metrics"]["sources_returning_no_results"], [])
 
     def test_log_prevents_fabricated_search_outcomes(self):
         audit = self.execute([])

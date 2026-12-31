@@ -1,0 +1,24 @@
+{
+  "lab_url": "https://example.org/doe-lab",
+  "allowed_domains": [
+    "example.org"
+  ],
+  "entry_urls": [
+    "https://example.org/doe-lab"
+  ],
+  "crawl_limits": {
+    "max_pages": 30,
+    "max_depth": 2,
+    "request_delay_seconds": 0.5
+  },
+  "extraction_focus": [
+    "research_direction",
+    "pi_info",
+    "lab_member",
+    "alumni",
+    "publication_ref",
+    "position_signal",
+    "funding_signal"
+  ],
+  "known_risks": []
+}
