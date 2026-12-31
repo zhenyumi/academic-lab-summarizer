@@ -1,4 +1,4 @@
-"""Exercise the installed-style CLI with an isolated fictional workspace."""
+"""Exercise the dossier CLI with an isolated fictional workspace."""
 
 import json
 from pathlib import Path

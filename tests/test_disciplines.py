@@ -60,16 +60,16 @@ class DisciplineGuides(unittest.TestCase):
 
     def test_unknown_guide_missing_file_and_catalog_are_safe(self):
         subset = self.root / "portable copy"
-        installed = subset / "scripts/select_disciplines.py"
-        installed.parent.mkdir(parents=True)
-        shutil.copy2(SCRIPT, installed)
+        selector_copy = subset / "scripts/select_disciplines.py"
+        selector_copy.parent.mkdir(parents=True)
+        shutil.copy2(SCRIPT, selector_copy)
         files = subset / "references/disciplines"
         files.mkdir(parents=True)
         shutil.copy2(GUIDES / "general.md", files)
         shutil.copy2(GUIDES / "physics.md", files)
         (files / "chemistry.md").write_text("Guide without version", encoding="utf-8")
         context, paths = self.call(
-            installed, disciplines=["index", "../secret", "unknown", "mathematics", "chemistry", "physics"],
+            selector_copy, disciplines=["index", "../secret", "unknown", "mathematics", "chemistry", "physics"],
             discipline_reason="Explicit selection",
         )
         self.assertEqual([files / "general.md", files / "physics.md"], paths)

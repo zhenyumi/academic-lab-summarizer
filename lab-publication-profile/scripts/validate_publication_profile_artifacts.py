@@ -377,7 +377,7 @@ SAMPLE_NAME_MAP = {
 
 
 def _check_observations(directory, sample, plan, raw, curated, evidence, audit):
-    """Replay source checks with the installed runner, never a script from the artifact directory."""
+    """Replay source checks with the bundled runner, never a script from the artifact directory."""
     runner = runpy.run_path(str(Path(__file__).resolve().parents[1] / "templates/scripts/run_publication_profile.py"))
     read = runner["read_json"]
     identity = read(directory / ("lab_summary_input.sample.json" if sample else "lab_summary_input.json"), {})

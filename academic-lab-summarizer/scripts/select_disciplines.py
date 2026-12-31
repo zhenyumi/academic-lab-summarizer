@@ -35,7 +35,7 @@ def select(data: dict, directory: Path = GUIDES) -> tuple[dict, list[Path]]:
     guides = []
     warnings = []
     for key, why in choices.items():
-        # Exclude the catalog and anything outside the installed guide directory.
+        # Exclude the catalog and anything outside the guide directory.
         if key == "index" or not re.fullmatch(r"[a-z][a-z0-9-]*", key):
             warnings.append(f"Invalid discipline ID {key!r}. Using general guidance.")
             continue

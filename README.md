@@ -4,35 +4,27 @@
 
 Investigate one academic group from its public homepage or a PI profile. The report separates training history from the work of the current group, traces openings and resources to dated sources, and suggests questions that the available evidence leaves open.
 
-## Try a synthetic report
+## Ask an agent to investigate a lab
 
-Run these commands at the repository root with Bash and Python 3.9+ using only the standard library. The demo is offline and requires an empty destination. It prints the HTML, Markdown and index paths.
+Give the agent the repository and an official lab or PI profile URL. The [main instructions](academic-lab-summarizer/SKILL.md) coordinate the four sibling skill directories.
+
+```text
+Read academic-lab-summarizer/SKILL.md and investigate <official URL>.
+Separate the PI’s earlier work from the current group’s contributions.
+Check open positions and funding, cite sources and flag anything you cannot verify.
+```
+
+The agent gathers public evidence. The Python scripts process the collected records offline and generate HTML and Markdown reports.
+
+## Try an offline example
+
+Run from the repository root. The command creates a fictional dossier in a temporary workspace and prints the report and index paths.
 
 ```bash
 workspace=$(mktemp -d)
 out="$workspace/lab_summaries/example-lab-001"
 python3 academic-lab-summarizer/scripts/build_dossier.py "$out" --example
 ```
-
-## Install for an agent
-
-Run the installer for your client from the repository root. To install locally, append `--project /path/to/project`. Run `--validate` separately to check the four skill definitions. Use `--update` to refresh an installation. On Windows use Git Bash or WSL.
-
-```bash
-bash install-codex.sh
-# Other clients
-# bash install-claude.sh
-# bash install-opencode.sh
-# bash install-openclaw.sh
-```
-
-Give your agent a known group URL. For example, replace the placeholder below with an official page.
-
-```text
-/academic-lab-summarizer <lab-homepage-or-PI-profile-url>
-```
-
-The agent needs access to public webpages and relevant research databases for live work. It collects source excerpts, reviews matches and annotates the evidence. The Python scripts process local files offline. They cannot establish a mentor, an open job or available funding without suitable records.
 
 ## How to read a dossier
 

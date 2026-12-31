@@ -1,12 +1,12 @@
 # Academic Lab Summarizer Usage Guide
 
-For a live investigation, give the agent a known group homepage or official PI profile.
+Give the agent access to the repository and a known group homepage or official PI profile. Start with [SKILL.md](SKILL.md).
 
 ```text
-/academic-lab-summarizer <lab-homepage-or-profile-url>
+Read academic-lab-summarizer/SKILL.md and investigate <lab-homepage-or-profile-url>.
 ```
 
-The agent verifies the group, collects public evidence and reviews the results. The Python commands below run offline. Replace `<skills-root>` with the directory containing all four installed skills and `<workspace>` with a private working directory.
+The agent verifies the group, collects public evidence and reviews the results. The Python commands below run offline. Replace `<skills-root>` with the repository root containing the four skill directories and `<workspace>` with a private working directory.
 
 ## Try a fictional example
 

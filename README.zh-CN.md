@@ -4,35 +4,27 @@
 
 从实验室主页或 PI 公开履历出发，调查一个已知研究组。报告分开呈现 PI 过往经历、现组成果和合作贡献，列出招聘与经费证据，最后整理仍需向团队核实的问题。
 
-## 先运行虚构示例
+## 让 Agent 调查一个实验室
 
-在仓库根目录运行以下命令。需要 Bash 和 Python 3.9 及以上版本，只依赖标准库。示例全程离线，首次运行需要一个空目录。命令会打印 HTML、Markdown 和索引路径。
+把仓库和实验室主页或 PI 官方简介链接交给 Agent。仓库里的四个技能目录保持同级，由[主流程说明](academic-lab-summarizer/SKILL.md)串联。
+
+```text
+请阅读 academic-lab-summarizer/SKILL.md，调查 <官方页面链接>。
+请分开整理 PI 过往经历和现组成果，核实当前招聘与经费情况，
+给出信息来源，并标出仍需核实的内容。
+```
+
+Agent 负责查阅公开资料，Python 脚本离线处理已收集的证据，生成 HTML 和 Markdown 报告。
+
+## 试跑离线示例
+
+在仓库根目录运行以下命令。示例会在临时工作区生成虚构报告，并打印报告和索引路径。
 
 ```bash
 workspace=$(mktemp -d)
 out="$workspace/lab_summaries/example-lab-001"
 python3 academic-lab-summarizer/scripts/build_dossier.py "$out" --example
 ```
-
-## 安装和调用
-
-根据客户端选择一条安装命令。默认全局安装，可追加 `--project /path/to/project` 安装到项目。单独运行 `--validate` 检查四个技能的定义，使用 `--update` 更新安装。Windows 可用 Git Bash 或 WSL。
-
-```bash
-bash install-codex.sh
-# 其他客户端
-# bash install-claude.sh
-# bash install-opencode.sh
-# bash install-openclaw.sh
-```
-
-在支持的客户端里，向 Agent 提供实验室主页或 PI 的官方简介链接。
-
-```text
-/academic-lab-summarizer <实验室主页或PI简介网址>
-```
-
-实际调查需要 Agent 访问公开网页和学术数据库，核对身份、摘录来源并标注证据。Python 脚本离线处理已有记录。导师关系、在招职位、项目经费都要有对应来源才能确认。
 
 ## 怎样读报告
 

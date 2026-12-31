@@ -33,7 +33,7 @@ python academic-lab-summarizer/scripts/check_migration_policy.py
 
 ## Development plan · 2027-01 · evidence and career-aware profiles
 
-Baseline: `f48a10f`. Keep the four installable skills, a Python standard-library
+Baseline: `f48a10f`. Keep the four sibling skills, a Python standard-library
 baseline and agent-directed retrieval. The objective is to help someone decide
 what a group has actually done, what its PI did in training, what resources and
 openings are documented, and what still needs to be asked. The same dossier
@@ -55,7 +55,7 @@ should serve different research fields and different applicants.
 - Handle a newly independent PI even when the current group has no verifiable
   papers. Separate personal authorship, project origin and current lab contribution.
   Keep uncertain and prior-stage work out of current lab counts and techniques.
-- Maintain legacy example reading, four installer targets, local portability
+- Maintain legacy example reading, local portability
   and English/Chinese user instructions. Keep research records and personal
   workspaces out of version control.
 
@@ -90,19 +90,19 @@ the latest commits on main. Never overwrite an intervening remote edit.
   chemistry, computer science, mathematics, physics, engineering and social
   sciences. Test outside neuroscience and at field boundaries.
 - [x] **F. Reports and release.** Align HTML, Markdown, index, validators,
-  contracts, installation and both READMEs. Show source-linked evidence, coverage,
+  contracts and both READMEs. Show source-linked evidence, coverage,
   uncertainty, dates and follow-up questions. Exercise a complete offline run
   from raw examples, a new-group case and a public-source case without committing
-  its research data. Run all regression, example, packaging and installer checks.
+  its research data. Run all regression, example and packaging checks.
   Record the actual verification scope and outstanding limitations.
 
 ### Release checks
 
 In addition to the commands above, run
-`python3 -m unittest discover -s tests -v` and the four installers with
-`--validate` and a temporary `--project` target. Check report links and the
-installed workflow, including a second execution with preserved inputs. Verify
-the published tree against the tested files. Use ordinary fast-forward commits
+`python3 -m unittest discover -s tests -v`. Exercise the workflow from the
+repository root in a temporary workspace. Check report links and run again
+with the same inputs to verify preservation. Verify the published tree
+against the tested files. Use ordinary fast-forward commits
 on main. Roll back by reverting the relevant commits in reverse dependency order.
 
 ### Checkpoint log
@@ -112,15 +112,14 @@ on main. Roll back by reverting the relevant commits in reverse dependency order
 - B · Verified identity conflicts, history and deduplication, search coverage, raw input preservation and synthetic sample links. Ignored runtime data outside standard directories as well.
 - D · Tested PI history, current-group contributions, recruitment, team and funding against sources. A new group with empty publication input passes as partial with distinct coverage states.
 - E · Wired the shared guide and eight optional field guides into input selection, profiles and manifests. Tested combined choices, unknown fields, portability and stale selections.
-- F · Verified the shared report sections, evidence links, index, reviewed rebuilds, installer copies and bilingual instructions.
+- F · Verified the shared report sections, evidence links, index, reviewed rebuilds and bilingual instructions.
 
 ### Release verification and limits
 
 - Passed 73 automated tests on Python 3.12, the four synthetic example
   validators, the report smoke test and the migration policy check.
-- Validated and installed each of the four distributions in a separate
-  temporary project. Built two offline packages per installation. Also
-  exercised the copied synthesis templates and finalization instructions.
+- Verified repeated offline builds in temporary workspaces. Also exercised
+  the copied synthesis templates and finalization instructions.
 - Checked career attribution with a limited public-source example outside
   the checkout. No investigation records are included. The test covers
   supplied evidence through reporting, with incomplete source coverage.

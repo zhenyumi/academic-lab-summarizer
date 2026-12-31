@@ -189,7 +189,7 @@ VALIDATORS = (
 
 
 def validate_run(manifest: dict, folder: Path, skills: Path) -> None:
-    """Run the installed validators against the canonical files before publishing."""
+    """Run the bundled validators against the canonical files before publishing."""
     failed = False
     partial = False
     for step, checker in zip(manifest["steps"], VALIDATORS):

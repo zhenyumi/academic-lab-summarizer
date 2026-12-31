@@ -1,6 +1,6 @@
 # Lab Profile Synthesis Usage Guide
 
-Run with Python 3.9 or newer and all four skills installed together. Set `SKILLS` to the directory containing the skills, `RUN` to a private workspace and `LAB_ID` to the group identifier. Keep credentials and unrelated notes outside the evidence directory. The report includes the collected evidence.
+Set `SKILLS` to the repository root, `RUN` to a private workspace and `LAB_ID` to the group identifier. Keep credentials and unrelated notes outside the evidence directory. The report includes the collected evidence.
 
 ## Build from collected observations
 
@@ -24,7 +24,7 @@ Review the printed HTML and Markdown. Check that prior-stage papers stay separat
 
 ## Run synthesis separately
 
-Use this route to inspect the baseline after both upstream workers have run. It writes derived artifacts directly in `$out`. Preserve any editorial changes before rerunning. Use the installed validators in place.
+Use this route to inspect the baseline after both upstream workers have run. It writes derived artifacts directly in `$out`. Preserve any editorial changes before rerunning.
 
 ```bash
 tools="$RUN/tools"
@@ -47,7 +47,7 @@ python3 "$workflow/scripts/build_dossier.py" "$out" --finalize-only
 
 A failed or fixture-only manifest cannot publish. The HTML builder checks validated file hashes. If the files changed, inspect the changes and repeat validation through the workflow. Existing report packages describe earlier observations.
 
-## Check the installation offline
+## Test the workflow offline
 
 ```bash
 python3 "$SKILLS/lab-profile-synthesis/scripts/validate_lab_summary_artifacts.py" --examples

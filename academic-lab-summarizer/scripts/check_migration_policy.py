@@ -22,6 +22,23 @@ def read(path: Path) -> str:
     return path.read_text(encoding="utf-8-sig")
 
 
+def check_skill_metadata(errors: list[str]) -> None:
+    """Check the discovery fields used by agents in the four sibling skills."""
+    for directory in SCAN_DIRS:
+        path = ROOT / directory / "SKILL.md"
+        if not path.is_file():
+            errors.append(f"{directory}/SKILL.md is missing")
+            continue
+        lines = read(path).splitlines()
+        if not lines or lines[0] != "---" or "---" not in lines[1:]:
+            errors.append(f"{directory}/SKILL.md is missing front matter")
+            continue
+        header = lines[1:lines.index("---", 1)]
+        for key in ("name", "description"):
+            if not any(line.startswith(key + ":") and line.partition(":")[2].strip() for line in header):
+                errors.append(f"{directory}/SKILL.md is missing {key}")
+
+
 def check_publication_priority(errors: list[str]) -> None:
     text = read(ROOT / "lab-publication-profile" / "SKILL.md")
     contract = read(ROOT / "lab-publication-profile" / "references" / "publication-profile-contract.md")
@@ -95,16 +112,8 @@ def check_old_names(errors: list[str]) -> None:
         "postdoc_fit_audit",
     ]
     self_path = Path(__file__).resolve()
-    roots = [ROOT / d for d in SCAN_DIRS] + [
-        ROOT / "install-common.sh",
-        ROOT / "install-codex.sh",
-        ROOT / "install-claude.sh",
-        ROOT / "install-opencode.sh",
-        ROOT / "install-openclaw.sh",
-    ]
-    for root in roots:
-        files = [root] if root.is_file() else list(root.rglob("*"))
-        for path in files:
+    for directory in SCAN_DIRS:
+        for path in (ROOT / directory).rglob("*"):
             if path.resolve() == self_path or not path.is_file() or path.suffix not in TEXT_SUFFIXES:
                 continue
             try:
@@ -139,10 +148,12 @@ def check_script_execution_required(errors: list[str]) -> None:
 
 def main() -> int:
     errors: list[str] = []
-    check_publication_priority(errors)
-    check_position_contract(errors)
+    check_skill_metadata(errors)
+    if not errors:
+        check_publication_priority(errors)
+        check_position_contract(errors)
+        check_script_execution_required(errors)
     check_old_names(errors)
-    check_script_execution_required(errors)
     if errors:
         print("INVALID: migration policy")
         for error in errors:

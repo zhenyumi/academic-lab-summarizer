@@ -5,7 +5,7 @@ description: "Use after website extraction and publication review to synthesize 
 
 # Lab Profile Synthesis
 
-Use the collected evidence for one group. Leave new searches, website retrieval, identity resolution and source review to the upstream workers. This skill runs offline. Keep research data in the private run directory, outside the skill installation and version control.
+Use the collected evidence for one group. Leave new searches, website retrieval, identity resolution and source review to the upstream workers. This skill runs offline. Keep research data in the private run directory, outside the repository.
 
 ## Before running
 

@@ -201,7 +201,7 @@ Each signal includes `signal_id`, `source_url`, `snippet`, `position_category`, 
 
 ## Funding and resources
 
-Use the funding source guides in the installed `lab-publication-profile` skill's `references/sources/funding/` directory. Check official award records, dates, institution and the named investigator's role. Record a direct source URL with each line of `funding_records.jsonl`. Use a stable positive integer `record_id` per observation.
+Use the funding source guides in the sibling `lab-publication-profile` skill's `references/sources/funding/` directory. Check official award records, dates, institution and the named investigator's role. Record a direct source URL with each line of `funding_records.jsonl`. Use a stable positive integer `record_id` per observation.
 
 ```json
 {
