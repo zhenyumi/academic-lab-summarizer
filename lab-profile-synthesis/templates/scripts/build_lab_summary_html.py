@@ -15,6 +15,7 @@ Only the new Academic Lab Summarizer report package is generated.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import json
 import re
@@ -1443,6 +1444,20 @@ def build(lab_summaries_dir: Path) -> Path:
     pub_audit = read_json(lab_summaries_dir / "publication_audit.json", {})
     fit_audit = read_json(lab_summaries_dir / "lab_summary_audit.json", {})
     manifest = read_json(lab_summaries_dir / "lab_summary_manifest.json", {})
+    if manifest.get("overall_status") == "failed" or manifest.get("example_only") or any(
+        audit.get("status") == "fail" for audit in (site_audit, pub_audit, fit_audit)
+    ):
+        raise ValueError("Cannot publish a failed run or a fixture-only manifest")
+    if profile.get("schema_version") == 2 or manifest.get("schema_version") == 2:
+        actual = {
+            f.name: hashlib.sha256(f.read_bytes()).hexdigest()
+            for f in lab_summaries_dir.iterdir()
+            if f.is_file() and f.suffix in (".md", ".json", ".jsonl") and f.name != "lab_summary_manifest.json"
+        }
+        if (manifest.get("validated_files") != actual or len(manifest.get("steps", [])) != 3
+                or manifest.get("overall_status") not in {"completed", "partial"}
+                or any(step.get("validation_status") != "pass" for step in manifest["steps"])):
+            raise ValueError("Run the manifest validator workflow again before publishing changed artifacts")
     report_md = normalize_report_md(lab_summaries_dir, profile)
 
     site_ev_items = read_jsonl(lab_summaries_dir / "lab_site_evidence.jsonl")

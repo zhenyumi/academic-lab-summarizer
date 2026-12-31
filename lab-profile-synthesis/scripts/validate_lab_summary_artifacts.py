@@ -162,11 +162,11 @@ def validate_lab_profile(data: dict, confirmed_ids: set[int], likely_ids: set[in
 
     important = data.get("important_publications", [])
     confirmed_plus_likely = len(confirmed_ids) + len(likely_ids)
-    if confirmed_plus_likely >= 3 and len(important) < 3:
+    if confirmed_plus_likely >= 3 and len(important) < 3 and not data.get("selection_gap"):
         errors.append(
             f"lab_profile.json: important_publications has {len(important)} entries but expected at least 3 when enough publications exist"
         )
-    if confirmed_plus_likely > 6 and len(important) > 6:
+    if len(important) > 6:
         errors.append(
             f"lab_profile.json: important_publications has {len(important)} entries "
             f"but max is 6 when confirmed+likely total is {confirmed_plus_likely}"
@@ -182,7 +182,14 @@ def validate_lab_profile(data: dict, confirmed_ids: set[int], likely_ids: set[in
         __import__("re").IGNORECASE,
     )
     for i, pub in enumerate(important):
+        if pub.get("candidate_id") not in valid_pub_ids:
+            errors.append(f"lab_profile.json: important_publications[{i}] not in confirmed/likely publications")
         title = pub.get("title", "")
+        if pub.get("evidence_level") == "metadata_only":
+            if not title.strip() or not pub.get("repair_hint"):
+                errors.append(f"lab_profile.json: metadata-only entry {i} needs a title and repair hint")
+            if any(pub.get("publication_overview", {}).get(k) for k in ("methods", "key_finding", "research_question")):
+                errors.append(f"lab_profile.json: metadata-only entry {i} asserts unsupported details")
         if _ERRATUM_RE.search(title):
             errors.append(
                 f"lab_profile.json: important_publications[{i}] contains erratum/correction: '{title[:80]}'"
@@ -196,7 +203,9 @@ def validate_lab_profile(data: dict, confirmed_ids: set[int], likely_ids: set[in
                     errors.append(
                         f"lab_profile.json: important_publications[{i}] publication_overview missing '{field}'"
                     )
-                elif not str(ov.get(field, "")).strip():
+                elif not str(ov.get(field, "")).strip() and not (
+                    field in pub.get("evidence_gaps", []) and pub.get("repair_hint")
+                ):
                     errors.append(
                         f"lab_profile.json: important_publications[{i}] publication_overview empty '{field}'"
                     )
@@ -304,6 +313,14 @@ def resolve_path(base: Path, name: str, sample_names: bool) -> Path | None:
 def validate_artifacts(artifact_dir: Path, sample_names: bool = False) -> list[str]:
     errors: list[str] = []
 
+    expected_lab = resolve_path(artifact_dir, "lab_summary_input.json", sample_names)
+    if expected_lab:
+        lab_id = load_json(expected_lab).get("lab_id")
+        for name in ("position_signals.json", "lab_profile.json", "lab_summary_assessment.json",
+                     "lab_summary_audit.json", "publications.curated.json", "research_theme_profile.json"):
+            path = resolve_path(artifact_dir, name, sample_names)
+            if path and load_json(path).get("lab_id") != lab_id:
+                errors.append(f"{name}: mismatched lab_id")
     site_path = resolve_path(artifact_dir, "lab_site_evidence.jsonl", sample_names)
     site_evidence_ids: set[int] = set()
     if site_path:

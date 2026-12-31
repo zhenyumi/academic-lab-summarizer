@@ -9,6 +9,9 @@ No network calls. Copy into <run>/tools/ and adapt for real runs.
 """
 
 import argparse
+import hashlib
+import subprocess
+import sys
 import json
 from pathlib import Path
 
@@ -177,13 +180,52 @@ def build_manifest(
     }
 
 
-def main() -> None:
+VALIDATORS = (
+    "validate_lab_site_artifacts.py",
+    "validate_publication_profile_artifacts.py",
+    "validate_lab_summary_artifacts.py",
+)
+
+
+def validate_run(manifest: dict, folder: Path, skills: Path) -> None:
+    """Run the installed validators against the canonical files before publishing."""
+    failed = False
+    partial = False
+    for step, checker in zip(manifest["steps"], VALIDATORS):
+        if failed:
+            step.update(status="skipped", audit_status="skipped", artifacts={})
+            continue
+        validator = skills / step["skill"] / "scripts" / checker
+        result = subprocess.run([sys.executable, str(validator), str(folder)],
+                                capture_output=True, text=True)
+        step["validation_status"] = "fail" if result.returncode else "pass"
+        if result.returncode or step["status"] != "completed":
+            failed = True
+            step["status"] = "failed"
+            step["diagnostic"] = (result.stderr or result.stdout or "Audit failed").strip()[:2000]
+            print(step["diagnostic"], file=sys.stderr)
+        elif step["audit_status"] == "partial":
+            partial = True
+            step["status"] = "partial"
+    manifest["schema_version"] = 2
+    manifest["overall_status"] = "failed" if failed else ("partial" if partial else "completed")
+    if not failed:
+        manifest["validated_files"] = {
+            f.name: hashlib.sha256(f.read_bytes()).hexdigest()
+            for f in folder.iterdir()
+            if f.is_file() and f.suffix in (".md", ".json", ".jsonl") and f.name != "lab_summary_manifest.json"
+        }
+
+
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", required=True, help="Path to lab_summary_input.json")
     parser.add_argument("--out", required=True, help="Output directory for manifest")
     parser.add_argument("--site-fixtures", help="Directory with site evidence fixtures")
     parser.add_argument("--pub-fixtures", help="Directory with publication profile fixtures")
     parser.add_argument("--fit-fixtures", help="Directory with lab profile synthesis fixtures")
+    parser.add_argument("--skills-root", type=Path, default=Path(__file__).resolve().parent.parent.parent.parent,
+                        help="Directory containing all four skills when running a copied template")
     args = parser.parse_args()
 
     input_data = read_json(Path(args.input))
@@ -194,7 +236,18 @@ def main() -> None:
     pub_fix = Path(args.pub_fixtures) if args.pub_fixtures else None
     fit_fix = Path(args.fit_fixtures) if args.fit_fixtures else None
 
-    manifest = build_manifest(input_data, out_dir, site_fix, pub_fix, fit_fix)
+    dirs = [site_fix, pub_fix, fit_fix]
+    example = any(d and d.resolve() != out_dir.resolve() for d in dirs)
+    if example:
+        if not all(d and d.name == "examples" for d in dirs):
+            parser.error("Keep all real artifacts in --out. Separate directories are for packaged examples only.")
+        manifest = build_manifest(input_data, out_dir, *dirs)
+        manifest["example_only"] = True
+    else:
+        if Path(args.input).resolve() != (out_dir / "lab_summary_input.json").resolve():
+            parser.error("Real runs require --input <out>/lab_summary_input.json")
+        manifest = build_manifest(input_data, out_dir, None, None, None)
+        validate_run(manifest, out_dir, args.skills_root)
 
     manifest_path = out_dir / "lab_summary_manifest.json"
     with open(manifest_path, "w", encoding="utf-8") as f:
@@ -207,5 +260,8 @@ def main() -> None:
     print(f"Wrote {manifest_path}: {n_steps} steps, {completed} completed/partial, {skipped} skipped, overall={manifest['overall_status']}")
 
 
+    return 1 if manifest["overall_status"] == "failed" else 0
+
+
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

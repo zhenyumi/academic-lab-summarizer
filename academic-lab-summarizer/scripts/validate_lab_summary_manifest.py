@@ -168,6 +168,16 @@ def validate_manifest(data: dict) -> list[str]:
             if step.get("skill") == "lab-profile-synthesis" and step.get("status") != "skipped":
                 errors.append("publication audit failed but lab-profile-synthesis step is not skipped")
 
+    if data.get("schema_version") == 2:
+        if data.get("overall_status") != "failed" and not data.get("validated_files"):
+            errors.append("Missing validated file list")
+        for step in steps:
+            if step.get("status") in {"completed", "partial"} and step.get("validation_status") != "pass":
+                errors.append(f"{step.get('skill')}: missing passing validation")
+        if data.get("overall_status") == "completed" and any(
+            s.get("audit_status") != "pass" for s in steps
+        ):
+            errors.append("Partial or failed audit cannot publish as completed")
     # overall_status consistency
     step_statuses = [s.get("status") for s in steps]
     if data["overall_status"] == "completed":

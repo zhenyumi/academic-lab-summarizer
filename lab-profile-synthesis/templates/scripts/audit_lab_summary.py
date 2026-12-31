@@ -104,7 +104,7 @@ def audit(artifact_dir: Path) -> dict:
     if not site_evidence:
         blocking.append("No site evidence found.")
     if not confirmed and not likely:
-        blocking.append("No confirmed or likely publications found.")
+        warnings.append("Current group publications could not be established. Check source coverage.")
     if not signals:
         warnings.append("No position signals found.")
 
@@ -158,7 +158,7 @@ def audit(artifact_dir: Path) -> dict:
         if _REVIEW_RE.search(title):
             review_in_important.append(title[:80])
         year = pub.get("year") or 0
-        if year > 0 and year < (datetime.now().year - 5):
+        if year > 0 and year < (int(str(profile.get("as_of") or datetime.now().year)[:4]) - 5):
             old_in_important.append(f"{title[:60]} ({year})")
 
     if erratum_in_important:
@@ -205,7 +205,7 @@ def audit(artifact_dir: Path) -> dict:
             f"{missing_overview}/{len(important_pubs)} important publications have incomplete overview fields."
         )
         repair_hints.append(
-            "Important publications have incomplete overviews because their abstracts or open full text are missing. "
+            "Important publications have incomplete overviews in the available evidence. "
             "Enrich publication metadata using DOI-based lookup from OpenAlex, PubMed, Semantic Scholar, "
             "Crossref, or open full-text sources. Do not fabricate summaries from titles alone."
         )

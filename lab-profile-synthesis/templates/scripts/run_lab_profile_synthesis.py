@@ -15,7 +15,7 @@ No network calls. Copy into <run>/tools/ and adapt for real runs.
 """
 
 import argparse
-from datetime import datetime
+from datetime import date, datetime
 import json
 import re
 from pathlib import Path
@@ -916,8 +916,6 @@ def _extract_finding(abstract: str, sentences: list[str]) -> str:
     for s in sentences:
         if _FINDING_SIGNALS.search(s):
             return (s + ".")[:250].strip()
-    if len(sentences) > 1:
-        return (sentences[1] + ".")[:250].strip()
     return ""
 
 
@@ -966,6 +964,9 @@ def _score_candidate(
     if match_tier == "confirmed":
         score += 3.0
     elif match_tier == "likely":
+        score += 1.0
+
+    if c.get("lab_contribution") in {"led", "co_led"}:
         score += 1.0
 
     if pub_type == "peer_reviewed":
@@ -1019,6 +1020,8 @@ def build_important_publications(
         abstract = c.get("abstract", "")
         if _is_erratum_or_correction(title, abstract):
             continue
+        if not isinstance(c.get("year"), int) or not current_year - recent_years <= c["year"] <= current_year:
+            continue
         eligible.append((cid, c))
 
     results: list[dict] = []
@@ -1070,6 +1073,13 @@ def build_important_publications(
             item["author_position"] = c["author_position"]
         if "pi_is_senior_author" in c:
             item["pi_is_senior_author"] = c["pi_is_senior_author"]
+        for key in ("lab_contribution", "research_stage", "corresponding_author", "work_id"):
+            if key in c:
+                item[key] = c[key]
+        missing = [k for k in ("research_question", "key_finding", "methods", "significance") if not overview.get(k)]
+        if missing:
+            item["evidence_gaps"] = missing
+            item["repair_hint"] = "Check the abstract or open text before reporting missing details."
         results.append(item)
         if theme_name:
             themes_covered.add(theme_name)
@@ -1179,7 +1189,11 @@ def build_lab_profile(
     if len(limitations) < 2:
         limitations.append("Automated synthesis relies on public website text, open metadata, and open-access abstracts.")
 
+    if len(limitations) < 2:
+        limitations.append("Public funding records cannot establish the budget for a particular hire.")
+
     profile: dict = {
+        "schema_version": 2,
         "lab_id": lab_id,
         "lab_name": lab_name,
         "pi_name": pi_name,
@@ -1203,6 +1217,9 @@ def build_lab_profile(
         "funding_summary": funding_summary,
         "limitations": limitations,
     }
+    if len(confirmed) + len(likely) >= 3 and len(important_publications) < 3:
+        profile["selection_gap"] = "Fewer than three eligible recent works after date and article-type filters."
+        profile["limitations"].append(profile["selection_gap"])
     if research_summary:
         profile["research_summary"] = research_summary
     if pi_details["pi_title"]:
@@ -1413,7 +1430,7 @@ def build_audit(
     if not site_evidence:
         blocking.append("No site evidence found.")
     if not confirmed and not likely:
-        blocking.append("No confirmed or likely publications found.")
+        warnings.append("Current group publications could not be established. Check source coverage.")
     if not position_signals.get("signals"):
         warnings.append("No position signals found.")
 
@@ -1500,32 +1517,43 @@ def main() -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
-    lab_id = inp.get("lab_id", "unknown-lab")
-    lab_name = inp.get("lab_name", "Unknown Lab")
-    pi_name = inp.get("pi_name", "Unknown PI")
-    institution = inp.get("institution", "Unknown")
-    lab_url = inp.get("lab_url", "")
+    required = ("lab_id", "lab_name", "pi_name", "institution", "lab_url")
+    for field in required:
+        if not isinstance(inp.get(field), str) or not inp[field].strip():
+            parser.error(f"Missing lab identity field: {field}")
+    lab_id, lab_name, pi_name, institution, lab_url = (inp[k] for k in required)
 
+    # Only an explicit fixture directory may resolve .sample. filenames.
     fixtures = Path(args.fixtures) if args.fixtures else None
+    def load(name: str, *, optional: bool = False):
+        stem, _, ext = name.rpartition(".")
+        path = find_fixture(fixtures, name, f"{stem}.sample.{ext}") if fixtures else out / name
+        if not path or not path.is_file():
+            if optional:
+                return None
+            parser.error(f"Missing upstream artifact: {name}")
+        data = read_jsonl(path) if ext == "jsonl" else read_json(path)
+        rows = data if ext == "jsonl" else [data]
+        for row in rows:
+            if not isinstance(row, dict) or row.get("lab_id", lab_id) != lab_id:
+                parser.error(f"{name}: invalid record or mismatched lab_id")
+        return data
 
-    site_path = find_fixture(fixtures, "lab_site_evidence.jsonl", "lab_site_evidence.sample.jsonl")
-    site_evidence = read_jsonl(site_path) if site_path else []
-
-    curated_path = find_fixture(fixtures, "publications.curated.json", "publications.curated.sample.json")
-    curated = read_json(curated_path) if curated_path else {"candidates": [], "tier_counts": {}}
-
-    pub_ev_path = find_fixture(fixtures, "publication_evidence.jsonl", "publication_evidence.sample.jsonl")
-    pub_evidence = read_jsonl(pub_ev_path) if pub_ev_path else []
-
-    themes_path = find_fixture(fixtures, "research_theme_profile.json", "research_theme_profile.sample.json")
-    themes = read_json(themes_path) if themes_path else {"themes": []}
-
-    funding_path = find_fixture(fixtures, "funding_records.jsonl", "funding_records.sample.jsonl")
-    if funding_path is None and (out / "funding_records.jsonl").exists():
-        funding_path = out / "funding_records.jsonl"
-    funding_records = read_jsonl(funding_path) if funding_path else []
-
-    current_year = datetime.now().year
+    site_evidence = load("lab_site_evidence.jsonl")
+    curated = load("publications.curated.json")
+    pub_evidence = load("publication_evidence.jsonl")
+    themes = load("research_theme_profile.json")
+    funding_records = load("funding_records.jsonl", optional=True)
+    publication_audit = load("publication_audit.json", optional=True) or {}
+    plan = load("publication_search_plan.json", optional=True) or {}
+    if not site_evidence or not any(k in curated for k in ("publications", "candidates")):
+        parser.error("Provide website evidence and an explicit curated publication list")
+    if not any(k in themes for k in ("themes", "research_themes")):
+        parser.error("Provide a theme list, which can be empty when evidence is limited")
+    if publication_audit.get("status") == "fail":
+        parser.error("Resolve failed publication audit before synthesis")
+    as_of = inp.get("as_of") or date.today().isoformat()
+    current_year = date.fromisoformat(as_of).year
     position_signals = build_position_signals(site_evidence, lab_id)
     fit_assessment = build_lab_summary_assessment(
         lab_id, themes, site_evidence, curated, position_signals,
@@ -1537,6 +1565,18 @@ def main() -> int:
         site_evidence, pub_evidence,
         funding_records=funding_records, current_year=current_year,
     )
+    coverage = publication_audit.get("source_status", {}).get("coverage", "unverified")
+    lab_profile.update({
+        "as_of": as_of,
+        "pi_id": inp.get("pi_id") or inp.get("orcid"),
+        "publication_window": plan.get("year_range"),
+        "publication_coverage": coverage,
+    })
+    if not (lab_profile["confirmed_publication_count"] or lab_profile["likely_publication_count"]):
+        lab_profile["limitations"].append(
+            "No current-group papers found in the checked sources." if coverage == "complete" else
+            "Search coverage is incomplete. Current-group output is unknown."
+        )
     report = build_report(lab_name, pi_name, institution, curated, themes,
                           position_signals, fit_assessment, lab_profile)
     audit = build_audit(lab_id, site_evidence, pub_evidence, curated, themes,

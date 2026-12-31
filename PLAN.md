@@ -66,7 +66,7 @@ parallel. Before publishing a checkpoint, run its focused tests and update this
 file. Resume from the first unchecked item after checking the actual diff and
 the latest commits on main. Never overwrite an intervening remote edit.
 
-- [ ] **A. Safe handoff and validation.** Read the real artifact directory by
+- [x] **A. Safe handoff and validation.** Read the real artifact directory by
   default, keep explicit samples separate, and stop on missing or mismatched
   inputs before writing. Enforce validation at the workflow boundary. Support
   metadata-only work with explicit gaps. Test invalid, partial and complete runs.
@@ -104,3 +104,7 @@ In addition to the commands above, run
 installed workflow, including a second execution with preserved inputs. Verify
 the published tree against the tested files. Use ordinary fast-forward commits
 on main. Roll back by reverting the relevant commits in reverse dependency order.
+
+### Checkpoint log
+
+- A · Canonical handoff, explicit evidence gaps and validation gates tested from raw fixtures through packaging and a failed rerun.
