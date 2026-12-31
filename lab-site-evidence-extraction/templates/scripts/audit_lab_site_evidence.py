@@ -27,7 +27,7 @@ ALLOWED_CLAIM_TYPES = {
 def read_json(path: Path, default: Any) -> Any:
     if not path.exists():
         return default
-    with path.open("r", encoding="utf-8") as fh:
+    with path.open("r", encoding="utf-8-sig") as fh:
         return json.load(fh)
 
 
@@ -35,7 +35,7 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
     rows = []
-    with path.open("r", encoding="utf-8") as fh:
+    with path.open("r", encoding="utf-8-sig") as fh:
         for line in fh:
             line = line.strip()
             if line:
@@ -76,7 +76,13 @@ def audit(artifact_dir: Path) -> dict[str, Any]:
     none_count = quality_counts.get("none", 0)
     weak_ratio = round(weak_count / evidence_items, 2) if evidence_items else 0.0
 
-    pi_info_complete = pi_info_items > 0
+    pi_info_complete = any(
+        item.get("claim_type") == "pi_info"
+        and item.get("extraction_status") in ("extracted", "partial")
+        and item.get("evidence_quality") in ("profile_snippet", "research_description")
+        and item.get("snippet")
+        for item in evidence
+    )
 
     blocking: list[str] = []
     warnings: list[str] = []

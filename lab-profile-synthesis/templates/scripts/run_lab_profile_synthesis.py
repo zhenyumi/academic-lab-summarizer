@@ -64,136 +64,247 @@ def find_fixture(fixtures_dir: Path | None, canonical: str, sample: str) -> Path
     return None
 
 
-POSITION_KEYWORDS: list[tuple[str, list[str]]] = [
-    ("postdoc", ["postdoc", "postdoctoral", "post-doctoral", "postdoc fellow", "postdoctoral fellow", "research fellow"]),
-    ("phd", ["phd position", "phd", "ph.d", "ph.d.", "doctoral", "graduate student"]),
-    ("masters", ["master", "msc", "m.s."]),
-    ("undergraduate", ["undergraduate", "intern", "summer student"]),
-    ("research_assistant", ["research assistant", " ra ", "research associate"]),
-    ("technician", ["technician", "lab tech"]),
-    ("lab_manager", ["lab manager", "laboratory manager"]),
-    ("staff_scientist", ["staff scientist", "research scientist"]),
-]
+POSITION_KEYWORDS = {
+    "postdoc": r"\b(?:post[- ]?doc(?:toral)?s?|research fellows?)\b",
+    "phd": r"\b(?:ph\.?d|(?:pre)?doctoral|graduate students?)\b",
+    "masters": r"\b(?:master(?:'s|s)?|msc|m\.s)\b",
+    "undergraduate": r"\b(?:undergraduates?|interns?|summer students?)\b",
+    "research_assistant": r"\b(?:research assistants?|ra|research associates?)\b",
+    "technician": r"\b(?:technicians?|lab techs?)\b",
+    "lab_manager": r"\b(?:lab(?:oratory)? managers?)\b",
+    "staff_scientist": r"\b(?:staff|research) scientists?\b",
+}
+_POSITION_PRIORITY = ("confirmed_opening", "likely_opening", "unknown",
+                      "generic_recruitment", "closed_or_past", "none")
+_NEGATIVE = re.compile(
+    r"\b(?:no (?:current(?:ly)? |available |open |funded |new |more |vacant )*"
+    r"(?:post[- ]?doc|ph\.?d|positions?|vacanc|openings?|jobs?|plans? to |longer|applicat|"
+    r"research|technician|lab |graduate|master|staff|undergraduate|student)|"
+    r"(?:not|isn't|aren't|don't|won't|cannot|can't|unable to) (?:currently |yet |actively |presently |now |at present |be )?"
+    r"(?:available|open|looking|seek|accept|tak|hir|recruit|apply|have|offer|consider|submit|send|fund|advertis))"
+)
+_ROLLING = re.compile(r"\b(?:until|till)\s+(?:(?:the\s+)?(?:positions?|posts?|roles?|vacanc(?:y|ies))\s+(?:is|are)\s+)?filled\b")
+_CLOSED = re.compile(r"\b(?:closed|filled|deadline (?:has )?passed|expired|applications? (?:has |have )?ended)\b")
+_POSITIVE = re.compile(
+    r"\b(?:openings?|vacanc(?:y|ies)|available|open|hiring|(?:are |is )?(?:seeking|recruiting)|"
+    r"looking for|invites? applications|apply|accepting applications|applications? (?:are )?welcome|"
+    r"send (?:your |a )?(?:cv|resume)|submit (?:your |a )?(?:application|cv))\b"
+)
+_FELLOWSHIP = re.compile(
+    r"\b(?:own (?:funding|fellowship|salary)|self[- ]funded|external (?:funding|fellowship)|"
+    r"fellowship (?:applicants?|applications?|holders?|required)|bring (?:a |your )?fellowship)\b"
+)
+_DEADLINE = re.compile(
+    r"\b(?:deadline(?: for applications)?|apply (?:before|by)|applications? (?:close|due|by|until)|"
+    r"closing date|submit (?:your )?application by)\s*(?:is|on)?\s*[:\-]?\s*"
+    r"(\d{4}-\d{2}-\d{2}|[a-z]+\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}|"
+    r"\d{1,2}(?:st|nd|rd|th)?\s+[a-z]+\.?,?\s+\d{4})",
+    re.I,
+)
 
-APPLICATION_SIGNAL_KEYWORDS = [
-    "apply", "application", "accepting applications", "send cv", "send your cv",
-    "cover letter", "submit", "deadline", "start date", "position available",
-    "opening", "openings", "we are seeking", "we are recruiting", "we are looking for",
-]
 
-CLOSED_KEYWORDS = ["closed", "filled", "deadline passed", "no longer accepting"]
-PAST_NEWS_KEYWORDS = [
-    "joined the lab", "joined our lab", "welcomed", "congratulations to",
-    "was awarded", "graduated", "defended",
-]
+def _position_date(raw) -> str:
+    text = str(raw or "").strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T.*)?", text):
+        try:
+            return datetime.strptime(text[:10], "%Y-%m-%d").date().isoformat()
+        except ValueError:
+            pass
+    return ""
+
+
+def _deadline(text: str) -> str:
+    match = _DEADLINE.search(text)
+    if not match:
+        return ""
+    value = re.sub(r"(?<=\d)(st|nd|rd|th)\b|[,.]", "", match[1], flags=re.I)
+    for fmt in ("%Y-%m-%d", "%B %d %Y", "%b %d %Y", "%d %B %Y", "%d %b %Y"):
+        try:
+            return datetime.strptime(value, fmt).date().isoformat()
+        except ValueError:
+            continue
+    return ""
+
+
+def _position_roles(text: str) -> list[str]:
+    # A doctorate listed as a qualification is not a second job.
+    roles = [role for role, pattern in POSITION_KEYWORDS.items() if re.search(pattern, text, re.I)]
+    if "phd" in roles and len(roles) > 1 and not re.search(
+        r"\b(?:ph\.?d\.?|doctoral)\s+(?:students?|positions?|applications?|openings?|candidateships?)\b", text, re.I
+    ):
+        roles.remove("phd")
+    return roles
 
 
 def classify_position(snippet: str) -> str:
-    text = f" {snippet.lower()} "
-    for category, keywords in POSITION_KEYWORDS:
-        if any(keyword in text for keyword in keywords):
-            return category
-    if any(keyword in text for keyword in ["join", "apply", "position", "opening", "recruit"]):
-        return "other"
-    return "none"
+    roles = _position_roles(snippet)
+    if roles:
+        return roles[0]
+    return "other" if re.search(r"join|appl[yi]|position|open|recruit|hirin|filled|closed", snippet, re.I) else "none"
+
+
+def _position_clauses(text: str) -> list[str]:
+    """Separate contrasting roles while keeping application details with their role."""
+    parts = re.split(r"(?<=[.!?;,])\s+|\s+(?:but|however|while|and)\s+", text, flags=re.I)
+    clauses = []
+    start = offset = 0
+    has_role = False
+    for part in parts:
+        index = text.find(part, offset)
+        offset = index + len(part)
+        roles = _position_roles(part)
+        if not roles:
+            continue
+        previous = text[start:index].lower()
+        contrast = _NEGATIVE.search(part.lower()) or _CLOSED.search(_ROLLING.sub("", part.lower()))
+        paired = _POSITIVE.search(part.lower()) and (
+            _POSITIVE.search(previous) or _NEGATIVE.search(previous) or _CLOSED.search(previous)
+        )
+        if has_role and (contrast or paired):
+            clauses.append(text[start:index].strip())
+            start = index
+        has_role = True
+    clauses.append(text[start:].strip())
+    return clauses
+
+
+def _position_decision(text: str, role: str, ev: dict, as_of: str, deadline: str) -> tuple[str, str]:
+    text = text.lower().replace("’", "'")
+    if ev.get("extraction_status") in {"unavailable", "skipped"} or not text:
+        return "unknown", "missing_evidence"
+    if any(_position_date(ev.get(field)) > as_of for field in ("posted_date", "last_verified_date")):
+        return "unknown", "future_observation"
+    if _NEGATIVE.search(text):
+        return "closed_or_past", "explicit_no_openings"
+    if _CLOSED.search(_ROLLING.sub("", text)):
+        return "closed_or_past", "explicit_closure"
+    if deadline and deadline < as_of:
+        return "closed_or_past", "deadline_passed"
+    if role == "none" or re.search(r"joined (?:the|our) lab|welcomed|congratulations|was awarded|graduated|defended", text):
+        return "none", "not_recruitment"
+    if role == "other":
+        return "generic_recruitment", "unspecified_role"
+    if ev.get("evidence_quality") not in ("research_description", "profile_snippet"):
+        return "unknown", "weak_evidence"
+    if not _POSITIVE.search(text) and not _FELLOWSHIP.search(text):
+        return "unknown", "no_recruitment_language"
+    if ev.get("funding_requirement") or _FELLOWSHIP.search(text):
+        return "likely_opening", "conditional_funding"
+    if ev.get("application_deadline") and not _position_date(ev["application_deadline"]):
+        return "unknown", "unresolved_deadline"
+    if not deadline and re.search(r"\b(?:deadline|apply (?:by|before)|closing date|applications? (?:close|due))\b", text):
+        return "unknown", "unresolved_deadline"
+    if ev.get("extraction_status") == "partial":
+        return "likely_opening", "partial_evidence"
+    if not deadline and not ev.get("application_method") and not re.search(
+        r"\b(?:send (?:your |a )?(?:cv|resume)|apply (?:at|via|through|online)|submit (?:your |a )?(?:cv|application))\b", text
+    ):
+        return "likely_opening", "verify_current_availability"
+    if not deadline and _position_date(ev.get("last_verified_date")) != as_of:
+        return "likely_opening", "verify_current_availability"
+    return "confirmed_opening", "role_and_application_evidence"
 
 
 def classify_position_strength(snippet: str, category: str, quality: str) -> str:
-    text = snippet.lower()
-    if category == "none":
-        return "none"
-    if any(keyword in text for keyword in CLOSED_KEYWORDS):
-        return "closed_or_past"
-    has_application_signal = any(keyword in text for keyword in APPLICATION_SIGNAL_KEYWORDS)
-    if any(keyword in text for keyword in PAST_NEWS_KEYWORDS) and not has_application_signal:
-        return "none"
-    if category != "other" and has_application_signal and quality in ("research_description", "profile_snippet"):
-        return "confirmed_opening"
-    if category != "other":
-        return "likely_opening"
-    return "generic_recruitment"
+    return _position_decision(snippet, category, {"evidence_quality": quality},
+                              datetime.now().date().isoformat(), _deadline(snippet))[0]
 
 
-def build_position_signals(site_evidence: list[dict], lab_id: str) -> dict:
-    signals = []
-    signal_id = 0
-    ev_id_counter = 0
-    for i, ev in enumerate(site_evidence):
+def position_summary(signals: list[dict], category: str | None = None) -> str:
+    observed = {s["signal_strength"] for s in signals if not category or s["position_category"] == category}
+    return next((s for s in _POSITION_PRIORITY if s in observed), "none")
+
+
+def _position_snapshot(ev: dict, snippet: str, role: str, as_of: str) -> dict:
+    stated = _deadline(snippet)
+    supplied = _position_date(ev.get("application_deadline"))
+    deadline = supplied or stated
+    strength, reason = _position_decision(snippet, role, ev, as_of, deadline)
+    if supplied and stated and supplied != stated:
+        strength, reason = "unknown", "conflicting_deadlines"
+    eid = ev.get("evidence_id")
+    refs = [f"site:{eid}"] if type(eid) is int and eid > 0 else []
+    if not refs or not ev.get("source_url"):
+        strength, reason = "unknown", "missing_provenance"
+    observed = ev.get("last_verified_date") or ev.get("last_observed_or_posted_date") or ev.get("posted_date") or ""
+    funding = ev.get("funding_requirement") or ""
+    if reason == "conditional_funding" and not funding:
+        funding = "Check fellowship or external funding conditions"
+    return {
+        "source_url": ev.get("source_url", ""),
+        "snippet": snippet,
+        "position_category": role,
+        "signal_strength": strength,
+        "classification_reason": reason,
+        "evidence_refs": refs,
+        "last_observed_or_posted_date": observed,
+        "application_deadline": deadline,
+        "funding_requirement": funding,
+        **{key: ev.get(key) or "" for key in (
+            "posted_date", "last_verified_date", "application_method", "position_id"
+        )},
+    }
+
+
+def _resolve_posting(history: list[dict]) -> dict:
+    # A recent page visit must not reopen a dated and explicitly closed job.
+    def effective_date(row):
+        return _position_date(row["posted_date"]) or _position_date(row["last_observed_or_posted_date"])
+
+    ordered = sorted(history, key=effective_date, reverse=True)
+    latest = dict(ordered[0])
+    unresolved = [s for s in ordered if not effective_date(s) or effective_date(s) == effective_date(latest)]
+    strengths = {s["signal_strength"] for s in unresolved}
+    if len(strengths) > 1:
+        latest.update(signal_strength="unknown", classification_reason="conflicting_evidence")
+        latest["evidence_refs"] = list(dict.fromkeys(ref for s in unresolved for ref in s["evidence_refs"]))
+    strength = latest["signal_strength"]
+    latest["confidence"] = {
+        "confirmed_opening": "high", "likely_opening": "medium", "generic_recruitment": "low"
+    }.get(strength, "unknown")
+    latest["signal_type"] = {
+        "closed_or_past": "closed_or_past", "none": "no_opening", "unknown": "other",
+        "generic_recruitment": "generic_recruitment",
+    }.get(strength, latest["position_category"] + "_opening")
+    latest["details"] = latest["snippet"][:120] or "No details"
+    latest["prior_observations"] = ordered[1:]
+    return latest
+
+
+def build_position_signals(site_evidence: list[dict], lab_id: str, as_of=None) -> dict:
+    today = _position_date(as_of) if as_of is not None else datetime.now().date().isoformat()
+    if not today:
+        raise ValueError("as_of must be a calendar date in YYYY-MM-DD format")
+    postings = {}
+    for ev in site_evidence:
         if ev.get("claim_type") != "position_signal":
             continue
-        ev_id = ev.get("evidence_id")
-        if ev_id is None:
-            ev_id_counter += 1
-            ev_id = ev_id_counter
-        signal_id += 1
-        quality = ev.get("evidence_quality", "none")
-        snippet = ev.get("snippet", "")
-        category = classify_position(snippet)
-        strength = classify_position_strength(snippet, category, quality)
+        if ev.get("lab_id", lab_id) != lab_id:
+            raise ValueError("Foreign lab_id in position evidence")
+        # A dedicated requisition ID can link a lab notice and an HR page.
+        key = ev.get("position_id") or ev.get("source_url")
+        for clause in _position_clauses(ev.get("snippet") or ""):
+            roles = _position_roles(clause) or [ev.get("position_category") or classify_position(clause)]
+            for role in roles:
+                postings.setdefault((key, role), []).append(_position_snapshot(ev, clause, role, today))
 
-        if strength == "confirmed_opening":
-            confidence = "high"
-        elif strength == "likely_opening":
-            confidence = "medium"
-        elif strength == "generic_recruitment":
-            confidence = "low"
-        else:
-            confidence = "unknown"
-
-        if strength in ("confirmed_opening", "likely_opening"):
-            signal_type = f"{category}_opening" if category != "other" else "other"
-        elif strength == "generic_recruitment":
-            signal_type = "generic_recruitment"
-        elif strength == "closed_or_past":
-            signal_type = "closed_or_past"
-        elif strength == "none":
-            signal_type = "no_opening"
-        else:
-            signal_type = "other"
-
-        signals.append({
-            "signal_id": signal_id,
-            "source_url": ev.get("source_url", ""),
-            "snippet": snippet,
-            "position_category": category,
-            "signal_strength": strength,
-            "signal_type": signal_type,
-            "details": snippet[:120] if snippet else "No details",
-            "evidence_refs": [f"site:{ev_id}"],
-            "confidence": confidence,
-            "last_observed_or_posted_date": ev.get("last_observed_or_posted_date", ""),
-        })
-
-    strengths = [s["signal_strength"] for s in signals]
-    if "confirmed_opening" in strengths:
-        overall = "confirmed_opening"
-    elif "likely_opening" in strengths:
-        overall = "likely_opening"
-    elif "generic_recruitment" in strengths:
-        overall = "generic_recruitment"
-    elif "closed_or_past" in strengths:
-        overall = "closed_or_past"
-    else:
-        overall = "none"
-
-    postdoc_strengths = [
-        s["signal_strength"] for s in signals
-        if s.get("position_category") == "postdoc"
-    ]
-    if "confirmed_opening" in postdoc_strengths:
-        postdoc_overall = "confirmed_opening"
-    elif "likely_opening" in postdoc_strengths:
-        postdoc_overall = "likely_opening"
-    elif "closed_or_past" in postdoc_strengths:
-        postdoc_overall = "closed_or_past"
-    else:
-        postdoc_overall = "none"
-
+    # A closure update may give the requisition ID without repeating the role.
+    for key, role in list(postings):
+        if role not in ("other", "none"):
+            continue
+        group = postings[key, role]
+        matches = [r for k, r in postings if k == key and r in POSITION_KEYWORDS]
+        if len(matches) == 1 and all(s["position_id"] and s["signal_strength"] == "closed_or_past" for s in group):
+            target = matches[0]
+            postings[key, target].extend(dict(s, position_category=target) for s in group)
+            del postings[key, role]
+    signals = [dict(_resolve_posting(rows), signal_id=i) for i, rows in enumerate(postings.values(), 1)]
     return {
         "lab_id": lab_id,
+        "as_of": today,
         "signals": signals,
-        "overall_position_signal": overall,
-        "postdoc_position_signal": postdoc_overall,
+        "overall_position_signal": position_summary(signals),
+        "postdoc_position_signal": position_summary(signals, "postdoc"),
         "notes": f"Found {len(signals)} position signal(s).",
     }
 
@@ -1554,7 +1665,7 @@ def main() -> int:
         parser.error("Resolve failed publication audit before synthesis")
     as_of = inp.get("as_of") or date.today().isoformat()
     current_year = date.fromisoformat(as_of).year
-    position_signals = build_position_signals(site_evidence, lab_id)
+    position_signals = build_position_signals(site_evidence, lab_id, as_of=as_of)
     fit_assessment = build_lab_summary_assessment(
         lab_id, themes, site_evidence, curated, position_signals,
         pi_name=pi_name, funding_records=funding_records, current_year=current_year,

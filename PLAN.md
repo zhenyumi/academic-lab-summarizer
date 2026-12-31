@@ -75,7 +75,7 @@ the latest commits on main. Never overwrite an intervening remote edit.
   Track versions, per-source observations before deduplication, retrieval limits
   and unknowns. Correct OpenAlex funding fields. Test short surnames, namesakes,
   changed affiliations, cross-year versions, reordered input and empty results.
-- [ ] **C. Website and positions.** Keep section, date and role context from
+- [x] **C. Website and positions.** Keep section, date and role context from
   extraction to report. Resolve negatives, deadlines, mixed roles, fellowship
   conditions, open-until-filled notices and later closures per posting. Reject
   unsupported positives. Verify role summaries against the same evidence.
@@ -108,3 +108,4 @@ on main. Roll back by reverting the relevant commits in reverse dependency order
 ### Checkpoint log
 
 - A · Canonical handoff, explicit evidence gaps and validation gates tested from raw fixtures through packaging and a failed rerun.
+- C · Dated role-specific signals, negative notices and later closures verified through report validation.

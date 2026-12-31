@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from datetime import date
 import sys
 from pathlib import Path
 from typing import Any
@@ -62,7 +63,11 @@ def _load_jsonl(path: Path) -> tuple[list[dict[str, Any]], list[str]]:
                 if not line:
                     continue
                 try:
-                    rows.append(json.loads(line))
+                    row = json.loads(line)
+                    if isinstance(row, dict):
+                        rows.append(row)
+                    else:
+                        errors.append(f"{path.name} line {i}: expected JSON object")
                 except json.JSONDecodeError as exc:
                     errors.append(f"{path.name} line {i}: JSON decode error: {exc}")
     except Exception as exc:
@@ -75,7 +80,7 @@ def _validate_lab_summary_input(data: Any) -> list[str]:
     if not isinstance(data, dict):
         return ["lab_summary_input.json must be a JSON object."]
     for field in ("lab_id", "lab_name", "pi_name", "institution", "lab_url"):
-        if field not in data:
+        if not isinstance(data.get(field), str) or not data[field].strip():
             errors.append(f"lab_summary_input.json missing required field: {field}")
     if "lab_url" in data and not _is_url(data["lab_url"]):
         errors.append("lab_summary_input.json lab_url must be an http(s) URL.")
@@ -105,8 +110,14 @@ def _validate_lab_site_plan(data: Any) -> list[str]:
 
 def _validate_lab_pages(rows: list[dict[str, Any]]) -> list[str]:
     errors: list[str] = []
+    seen = set()
     for i, row in enumerate(rows):
         row_label = f"lab_pages.jsonl row {i + 1}"
+        pid = row.get("page_id")
+        if type(pid) is not int or pid < 1 or pid in seen:
+            errors.append(f"{row_label} invalid or duplicate page_id")
+        else:
+            seen.add(pid)
         for field in ("page_id", "url", "depth"):
             if field not in row:
                 errors.append(f"{row_label} missing required field: {field}")
@@ -120,8 +131,31 @@ def _validate_lab_pages(rows: list[dict[str, Any]]) -> list[str]:
 def _validate_lab_site_evidence(rows: list[dict[str, Any]]) -> list[str]:
     errors: list[str] = []
     has_research_direction = False
+    seen = set()
     for i, row in enumerate(rows):
         row_label = f"lab_site_evidence.jsonl row {i + 1}"
+        eid = row.get("evidence_id")
+        if type(eid) is not int or eid < 1 or eid in seen:
+            errors.append(f"{row_label} invalid or duplicate evidence_id")
+        else:
+            seen.add(eid)
+        if not isinstance(row.get("snippet"), str) or (
+            row.get("extraction_status") in ("extracted", "partial") and not row["snippet"].strip()
+        ):
+            errors.append(f"{row_label} missing source text")
+        if row.get("claim_type") == "position_signal":
+            for key in ("posted_date", "last_verified_date", "application_deadline"):
+                value = row.get(key)
+                if value is not None and value != "":
+                    try:
+                        if date.fromisoformat(value).isoformat() != value:
+                            raise ValueError
+                    except (ValueError, TypeError):
+                        errors.append(f"{row_label} {key} must be YYYY-MM-DD")
+            for key in ("position_id", "application_method", "funding_requirement",
+                        "last_observed_or_posted_date"):
+                if row.get(key) is not None and not isinstance(row[key], str):
+                    errors.append(f"{row_label} {key} must be text")
         for field in ("evidence_id", "lab_id", "source_url", "snippet",
                       "claim_type", "evidence_quality", "extraction_status"):
             if field not in row:
@@ -130,11 +164,11 @@ def _validate_lab_site_evidence(rows: list[dict[str, Any]]) -> list[str]:
             errors.append(f"{row_label} source_url must be an http(s) URL.")
         if row.get("claim_type") and row["claim_type"] not in ALLOWED_CLAIM_TYPES:
             errors.append(f"{row_label} invalid claim_type: {row['claim_type']}")
-        if row.get("evidence_quality") and row["evidence_quality"] not in ALLOWED_EVIDENCE_QUALITY:
+        if not isinstance(row.get("evidence_quality"), str) or row["evidence_quality"] not in ALLOWED_EVIDENCE_QUALITY:
             errors.append(f"{row_label} invalid evidence_quality: {row['evidence_quality']}")
-        if row.get("extraction_status") and row["extraction_status"] not in ALLOWED_EXTRACTION_STATUS:
+        if not isinstance(row.get("extraction_status"), str) or row["extraction_status"] not in ALLOWED_EXTRACTION_STATUS:
             errors.append(f"{row_label} invalid extraction_status: {row['extraction_status']}")
-        if row.get("confidence") and row["confidence"] not in ALLOWED_CONFIDENCE:
+        if "confidence" in row and (not isinstance(row.get("confidence"), str) or row["confidence"] not in ALLOWED_CONFIDENCE):
             errors.append(f"{row_label} invalid confidence: {row['confidence']}")
         if row.get("claim_type") == "research_direction" and row.get("extraction_status") in {"extracted", "partial", "unavailable"}:
             has_research_direction = True
@@ -171,33 +205,41 @@ SAMPLE_NAME_MAP = {
 def validate_dir(artifact_dir: Path, sample_names: bool = False) -> list[str]:
     errors: list[str] = []
 
+    data = {}
     for canonical, sample in SAMPLE_NAME_MAP.items():
         filename = sample if sample_names else canonical
         if canonical == "lab_summary_input.json":
             data, read_errors = _load_json(artifact_dir / filename)
             errors.extend(read_errors)
-            if data is not None:
-                errors.extend(_validate_lab_summary_input(data))
+            errors.extend(_validate_lab_summary_input(data))
+            if not isinstance(data, dict):
+                data = {}
         elif canonical == "lab_site_plan.json":
             plan, read_errors = _load_json(artifact_dir / filename)
             errors.extend(read_errors)
-            if plan is not None:
-                errors.extend(_validate_lab_site_plan(plan))
+            errors.extend(_validate_lab_site_plan(plan))
+            if isinstance(plan, dict) and plan.get("lab_url") != data.get("lab_url"):
+                errors.append("lab_site_plan.json: inconsistent lab_url")
         elif canonical == "lab_pages.jsonl":
             pages, read_errors = _load_jsonl(artifact_dir / filename)
             errors.extend(read_errors)
-            if pages:
-                errors.extend(_validate_lab_pages(pages))
+            if not pages:
+                errors.append("lab_pages.jsonl: no pages")
+            errors.extend(_validate_lab_pages(pages))
         elif canonical == "lab_site_evidence.jsonl":
             evidence, read_errors = _load_jsonl(artifact_dir / filename)
             errors.extend(read_errors)
-            if evidence:
-                errors.extend(_validate_lab_site_evidence(evidence))
+            if not evidence:
+                errors.append("lab_site_evidence.jsonl: no evidence")
+            if any(row.get("lab_id") != data.get("lab_id") for row in evidence):
+                errors.append("lab_site_evidence.jsonl: inconsistent lab_id")
+            errors.extend(_validate_lab_site_evidence(evidence))
         elif canonical == "lab_site_audit.json":
             audit, read_errors = _load_json(artifact_dir / filename)
             errors.extend(read_errors)
-            if audit is not None:
-                errors.extend(_validate_lab_site_audit(audit))
+            errors.extend(_validate_lab_site_audit(audit))
+            if isinstance(audit, dict) and audit.get("blocking_failures") and audit.get("status") != "fail":
+                errors.append("lab_site_audit.json: blocking failures require fail status")
 
     return errors
 

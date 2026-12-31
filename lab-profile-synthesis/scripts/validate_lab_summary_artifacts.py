@@ -1,6 +1,7 @@
 ﻿from __future__ import annotations
 
 import argparse
+import runpy
 import json
 import re
 import sys
@@ -91,9 +92,13 @@ def validate_position_signals(data: dict, site_evidence_ids: set[int], errors: l
             errors.append(f"position_signals.json: signal {sid}: invalid confidence={sig.get('confidence')}")
         if sig.get("signal_strength") == "confirmed_opening" and sig.get("position_category") in {"other", "none"}:
             errors.append(f"position_signals.json: signal {sid}: generic/unknown role cannot be confirmed_opening")
+        if sig.get("signal_strength") == "confirmed_opening" and (
+            not sig.get("source_url") or not sig.get("snippet") or not sig.get("evidence_refs")
+        ):
+            errors.append(f"position_signals.json: signal {sid}: confirmation needs source evidence")
         for ref in sig.get("evidence_refs", []):
             parsed = parse_evidence_ref(ref)
-            if parsed is None:
+            if parsed is None or parsed[0] != "site":
                 errors.append(f"position_signals.json: signal {sid}: invalid evidence_ref format '{ref}'")
             elif parsed[0] == "site" and parsed[1] not in site_evidence_ids:
                 errors.append(f"position_signals.json: signal {sid}: site:{parsed[1]} not in site evidence")
@@ -361,6 +366,26 @@ def validate_artifacts(artifact_dir: Path, sample_names: bool = False) -> list[s
         validate_lab_profile(load_json(lp_path), confirmed_ids, likely_ids, errors)
     else:
         errors.append("lab_profile.json: not found")
+
+    # Bind new outputs to the dated source records, including explicit negative evidence.
+    if site_path and lp_path and hs_path and load_json(lp_path).get("schema_version") == 2:
+        profile = load_json(lp_path)
+        signals = load_json(hs_path)
+        runner = runpy.run_path(str(Path(__file__).resolve().parents[1] /
+                                    "templates/scripts/run_lab_profile_synthesis.py"))
+        try:
+            observed = profile["as_of"]
+            if expected_lab and load_json(expected_lab).get("as_of", observed) != observed:
+                errors.append("lab_profile.json: as_of differs from input")
+            expected = runner["build_position_signals"](read_jsonl(site_path), profile["lab_id"], observed)
+            for key in ("signals", "as_of", "overall_position_signal", "postdoc_position_signal"):
+                if signals.get(key) != expected[key]:
+                    errors.append(f"position_signals.json: {key} differs from dated site evidence")
+            if (profile.get("position_signal") != expected["overall_position_signal"] or
+                    profile.get("postdoc_position_signal") != expected["postdoc_position_signal"]):
+                errors.append("lab_profile.json: position summary inconsistent with site evidence")
+        except (ValueError, KeyError, TypeError) as exc:
+            errors.append(f"Invalid position evidence: {exc}")
 
     report_path = resolve_path(artifact_dir, "report.md", sample_names)
     if report_path:

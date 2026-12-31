@@ -7,7 +7,7 @@ description: "Use when an agent needs to extract structured evidence from one kn
 
 ## Core Rule
 
-Extract only what the lab website actually contains. Every evidence item must include `source_url`, `snippet`, `claim_type`, `evidence_quality`, and `extraction_status`. Do not invent, infer, or hallucinate content that is not present on the site.
+Extract only what the lab website or scoped supporting pages explicitly document. Every evidence item must include `source_url`, `snippet`, `claim_type`, `evidence_quality`, and `extraction_status`. Do not invent, infer, or hallucinate content that is not present on the site.
 
 ## Inputs
 
@@ -83,6 +83,14 @@ Allowed `extraction_status` values:
 - Contamination: are email fragments, navigation text, or card fragments polluting evidence?
 - Weak evidence ratio: what fraction of evidence is link-text-only?
 
+### Preserve the provenance of each claim
+
+- Keep the page URL, section heading, exact excerpt and observation time. Distinguish current work, training history, prior independent groups and proposed plans.
+- Consult scoped public biographies, CVs, former group pages or official announcements to verify career events. Store a separate `pi_info` item with `career_event` for each event. Require direct evidence for a mentor. Preserve partial dates and concurrent appointments.
+- Record one person per member or alumni row. Separate current role, credentials and destination. Attach reviewed method ownership only when the source supports it.
+- Split job advertisements, eligibility requirements and closure notices by role and requisition. Preserve dates, funding conditions and the original text, including negation. Recheck the actual application route before recording `last_verified_date`. A page fetch alone cannot establish availability.
+- Read the [field examples](references/lab-site-evidence-contract.md#reviewed-fields) before importing. Retain historical observations with distinct evidence IDs. Keep real research outputs in the run directory.
+
 ### Page Prioritization and Cleanup
 
 When crawling a real lab site, prioritize pages in this order: about/research > people/alumni/publications > join-us/openings/funding > other. Strip navigation, footer, cookie banners, and sidebar content before extracting evidence. See "Crawler Roadmap" in the contract for full guidance on robots.txt, sitemaps, PDF handling, and failure retry.
@@ -119,17 +127,20 @@ python lab-site-evidence-extraction/templates/scripts/run_lab_site_extraction.py
 python lab-site-evidence-extraction/templates/scripts/audit_lab_site_evidence.py /tmp/lab-site-test
 ```
 
-### Real run (after copying to `<run>/tools/`)
+### Live collection with the copied scripts
+
+Use a dedicated directory for the lab. The first call creates the plan. The agent visits the pages and records the two canonical JSONL files before the second call.
 
 ```bash
-python <run>/tools/run_lab_site_extraction.py \
-  --input lab_summaries/<lab_id>/lab_summary_input.json \
-  --out lab_summaries/<lab_id>
-
-python <run>/tools/audit_lab_site_evidence.py lab_summaries/<lab_id>
+out="<run>/lab_summaries/<lab_id>"
+python "<run>/tools/run_lab_site_extraction.py" --input "$out/lab_summary_input.json" --out "$out" --plan-only
+# Collect lab_pages.jsonl and lab_site_evidence.jsonl in "$out".
+python "<run>/tools/run_lab_site_extraction.py" --input "$out/lab_summary_input.json" --out "$out"
+python "<run>/tools/audit_lab_site_evidence.py" "$out"
+python lab-site-evidence-extraction/scripts/validate_lab_site_artifacts.py "$out"
 ```
 
-Adapt the copied `run_lab_site_extraction.py` to add real crawl logic (e.g., `requests` + `beautifulsoup4`) for the target lab site. The template runner only processes synthetic fixtures by default.
+The importer keeps reviewed fields and positive integer IDs, allocating new IDs only when absent. Missing inputs or mismatched identities stop import. Explicit `--fixtures` accepts a separate directory of canonical files or sample files. Never mix synthetic and live data in the same run.
 
 ## References
 

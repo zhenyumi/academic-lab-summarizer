@@ -129,7 +129,7 @@ At least one `research_direction` evidence item (`extracted`, `partial`, or expl
 
 #### Optional Provenance Fields
 
-The following optional fields may appear on `lab_site_evidence.jsonl` items to improve provenance traceability. All are default-absent. Existing artifacts without them remain valid. The template runner does not populate them. Future crawlers and extractors may populate them.
+The following optional fields may appear on `lab_site_evidence.jsonl` items to improve provenance traceability. All are default-absent. Existing artifacts without them remain valid. The importer preserves each value supplied by the collector.
 
 | Field | Type | Purpose |
 |---|---|---|
@@ -140,9 +140,40 @@ The following optional fields may appear on `lab_site_evidence.jsonl` items to i
 | `language` | string or null | Detected language of the snippet (e.g., `"en"`, `"zh"`) |
 | `evidence_rationale` | string or null | Brief explanation of why this snippet was classified under this `claim_type` |
 
+### Reviewed fields
+
+Add these optional fields to individual evidence rows. Keep the original `snippet` for each fact. Reuse the same ID for the same evidence on reruns. The importer preserves extra fields, rejects duplicate or foreign IDs and never assigns a successful HTTP status to a page of unknown status.
+
+| Field | How to use it |
+|---|---|
+| `section_path` | Page hierarchy such as `["Biography", "Past research"]`. Preserve headings when current and historical work share a page. |
+| `research_stage` | `phd`, `postdoc`, `previous_lab`, `current_lab`, `cross_stage` or `unknown`. |
+| `career_event` | On a `pi_info` row, use an object with `stage`, `role`, `institution`, `lab`, `mentor`, `start`, `end`, `focus` as supported. Keep year-only or month-only precision when appropriate. Record multiple events independently. |
+| `person` | On a `lab_member` or `alumni` row, give `name`, `role`, `profile_url`, `start`, `end`, `destination` when documented. Reuse a stable profile URL for the same person. |
+| `methods` | A list of objects with `name`, `kind` (`technique` or `model`), `ownership` (`in_house`, `collaborator`, `facility`, `mentioned`, `unknown`), `verified` and a supporting `quote` drawn from the snippet. |
+
+A position row can also record `position_category`, `position_id`, `application_method`, `funding_requirement`, `posted_date`, `application_deadline` and `last_verified_date`. Use a stable string ID across pages for a given requisition and different IDs for independent openings on one page. Dates use YYYY-MM-DD. Omit unknown dates. Record a complete cutoff only when the text supports the day, month and year. The last verified date describes a check of the live opening itself.
+
+```json
+{
+  "evidence_id": 14,
+  "lab_id": "example-lab-001",
+  "claim_type": "position_signal",
+  "position_id": "EXAMPLE-17",
+  "source_url": "https://example.org/jobs/17",
+  "snippet": "Postdoctoral opening. Apply online by 2028-03-01.",
+  "application_deadline": "2028-03-01",
+  "application_method": "online",
+  "evidence_quality": "profile_snippet",
+  "extraction_status": "extracted"
+}
+```
+
+Keep mixed-role statements separate when dates or conditions differ. If a later notice closes a role, retain both observations with their own posting dates. Capture each application route, fellowship condition or eligibility statement verbatim. Distinguish required external funding from optional fellowship mentoring.
+
 ## Crawler Roadmap (not yet implemented)
 
-> **Status**: This section documents future design intent. No crawler ships in the current package. The template runner processes synthetic fixtures only. Future adapters must implement these behaviors when building real crawl logic.
+> **Status**: This section documents future design intent. No crawler ships in the current package. The template runner imports agent-collected JSONL or explicit synthetic fixtures. Future adapters must implement these behaviors when building real crawl logic.
 
 ### robots.txt and Crawl-Delay Compliance
 

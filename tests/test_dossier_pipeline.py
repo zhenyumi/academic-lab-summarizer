@@ -78,3 +78,19 @@ class DossierPipeline(unittest.TestCase):
         self.write("research_theme_profile.json", {"lab_id": "different", "themes": []})
         self.assertIn("mismatched lab_id", self.call(SYN, "run_lab_profile_synthesis", *self.args, fail=True))
         self.assertEqual({"previous": True}, self.read("lab_profile.json"))
+
+    def test_rejects_a_positive_that_disagrees_with_source(self):
+        self.prepare()
+        record = self.directory / "lab_site_evidence.jsonl"
+        rows = [json.loads(line) for line in record.read_text().splitlines()]
+        for row in rows:
+            if row["claim_type"] == "position_signal":
+                row["snippet"] = "There are no postdoc openings at this time."
+        record.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        self.synthesize()
+        signals = self.read("position_signals.json")
+        self.assertEqual("closed_or_past", signals["postdoc_position_signal"])
+        signals["signals"][0]["signal_strength"] = "confirmed_opening"
+        self.write("position_signals.json", signals)
+        self.assertIn("differs from dated site", self.call(
+            SYN, "validate_lab_summary_artifacts", self.directory, fail=True))

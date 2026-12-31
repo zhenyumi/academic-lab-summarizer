@@ -16,15 +16,15 @@ Read /absolute/path/to/lab-site-evidence-extraction/SKILL.md and follow it to ex
 
 ## Operating Model
 
-The agent should crawl only the single lab website, not the broader institution site. Evidence items must include source URLs, snippets, claim types, and quality tiers. The output is a set of artifacts under `lab_summaries/<lab_id>/` for downstream publication profiling and fit assessment.
+Limit collection to the target group and scoped supporting URLs, including relevant career and hiring pages. Evidence items must include source URLs, snippets, claim types, and quality tiers. The output is a set of artifacts under `lab_summaries/<lab_id>/` for downstream publication profiling and fit assessment.
 
 Do not search external publication databases. Do not synthesize the final lab profile.
 
 ## Minimal Run Shape
 
 1. Prepare `lab_summary_input.json` with lab identity fields.
-2. Create `lab_site_plan.json` scoped to the lab website.
-3. Crawl the lab site and extract evidence.
+2. Use `run_lab_site_extraction.py --input <input> --out <directory> --plan-only` to scope the visit.
+3. Collect `lab_pages.jsonl` and `lab_site_evidence.jsonl` there. See [reviewed fields](references/lab-site-evidence-contract.md#reviewed-fields) for career, role and job evidence. Run the same command without `--plan-only` to import those files.
 4. Run site-level audit.
 5. Verify `lab_site_audit.json` status before passing artifacts to `lab-publication-profile`.
 
@@ -34,7 +34,7 @@ Runner and audit templates live under `templates/scripts/`. For a real run, copy
 
 | Script | Purpose |
 | --- | --- |
-| `templates/scripts/run_lab_site_extraction.py` | Produces `lab_site_plan.json`, `lab_pages.jsonl`, `lab_site_evidence.jsonl` from fixtures or adapted crawl logic |
+| `templates/scripts/run_lab_site_extraction.py` | Produces `lab_site_plan.json`, `lab_pages.jsonl`, `lab_site_evidence.jsonl` from agent-collected JSONL or explicit fixtures |
 | `templates/scripts/audit_lab_site_evidence.py` | Audits artifacts and writes `lab_site_audit.json` |
 | `scripts/validate_lab_site_artifacts.py` | Validates all artifact files against the contract (no mutation) |
 

@@ -1,13 +1,13 @@
-﻿"""Copyable template to run lab-site-evidence-extraction from synthetic fixtures or real HTML.
+﻿"""Plan a scoped site visit and import agent-collected JSONL or explicit fixtures.
 
-This template is stdlib-only and does not perform network requests.
-For real runs, copy into <run>/tools/ and adapt the crawl logic.
+No network requests. Run with --plan-only before collection.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+from tempfile import NamedTemporaryFile
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -32,16 +32,21 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def write_json(path: Path, data: Any) -> None:
-    with path.open("w", encoding="utf-8") as fh:
-        json.dump(data, fh, indent=2, ensure_ascii=False)
-        fh.write("\n")
-
-
-def write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
-    with path.open("w", encoding="utf-8") as fh:
-        for row in rows:
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+def write_if_changed(path: Path, data: Any, *, lines: bool = False) -> None:
+    """Preserve unchanged input bytes. Never truncate an in-place import."""
+    if path.is_file() and (read_jsonl(path) if lines else read_json(path, {})) == data:
+        return
+    with NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False) as fh:
+        temp = Path(fh.name)
+    try:
+        if lines:
+            text = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in data)
+        else:
+            text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+        temp.write_text(text, encoding="utf-8")
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 def build_lab_site_plan(input_data: dict[str, Any]) -> dict[str, Any]:
@@ -90,73 +95,87 @@ def build_lab_site_plan(input_data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def extract_from_fixtures(
-    fixture_dir: Path,
-    input_data: dict[str, Any],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    pages: list[dict[str, Any]] = []
-    evidence: list[dict[str, Any]] = []
-    lab_id = input_data.get("lab_id", "unknown")
-    page_id = 0
-
-    fixture_pages_path = fixture_dir / "lab_pages.jsonl"
-    if not fixture_pages_path.exists():
-        fixture_pages_path = fixture_dir / "lab_pages.sample.jsonl"
-    fixture_evidence_path = fixture_dir / "lab_site_evidence.jsonl"
-    if not fixture_evidence_path.exists():
-        fixture_evidence_path = fixture_dir / "lab_site_evidence.sample.jsonl"
-
-    fixture_pages = read_jsonl(fixture_pages_path)
-    fixture_evidence = read_jsonl(fixture_evidence_path)
-
-    for fp in fixture_pages:
-        page_id += 1
-        pages.append({
-            "page_id": page_id,
-            "url": fp.get("url", ""),
-            "depth": fp.get("depth", 0),
-            "status_code": fp.get("status_code", 200),
-            "title": fp.get("title", ""),
-            "text_length": fp.get("text_length", 0),
-            "links": fp.get("links", []),
-            "fetched_at": fp.get("fetched_at", ""),
-        })
-
-    for i, fe in enumerate(fixture_evidence, 1):
-        evidence.append({
-            "evidence_id": i,
-            "lab_id": lab_id,
-            "source_url": fe.get("source_url", ""),
-            "snippet": fe.get("snippet", ""),
-            "claim_type": fe.get("claim_type", "other"),
-            "evidence_quality": fe.get("evidence_quality", "none"),
-            "extraction_status": fe.get("extraction_status", "skipped"),
-            "confidence": fe.get("confidence", "unknown"),
-        })
-
-    return pages, evidence
+IDENTITY = ("lab_id", "lab_name", "pi_name", "institution", "lab_url")
 
 
-def run(input_path: Path, output_dir: Path, fixture_dir: Path | None = None) -> None:
-    input_data = read_json(input_path, {})
-    plan = build_lab_site_plan(input_data)
-    write_json(output_dir / "lab_site_plan.json", plan)
+def check_identity(path: Path, identity: dict[str, Any]) -> None:
+    if not path.exists():
+        return
+    existing = read_json(path, {})
+    if not isinstance(existing, dict) or any(existing.get(k) != identity[k] for k in IDENTITY):
+        raise ValueError(f"Lab identity mismatch in {path}")
 
-    if fixture_dir is not None:
-        pages, evidence = extract_from_fixtures(fixture_dir, input_data)
-    else:
-        pages = []
-        evidence = []
 
-    write_jsonl(output_dir / "lab_pages.jsonl", pages)
-    write_jsonl(output_dir / "lab_site_evidence.jsonl", evidence)
+def import_rows(path: Path, key: str, lab_id: str) -> list[dict[str, Any]]:
+    rows = read_jsonl(path)
+    if not rows:
+        raise ValueError(f"Missing or empty site input: {path}")
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict) or row.get("lab_id", lab_id) != lab_id:
+            raise ValueError(f"Invalid row or foreign lab_id in {path}")
+        if key in row:
+            n = row[key]
+            if type(n) is not int or n < 1 or n in seen:
+                raise ValueError(f"Invalid or duplicate {key} in {path}")
+            seen.add(n)
+        if key == "evidence_id":
+            row["lab_id"] = lab_id
+            row.setdefault("confidence", "unknown")
+            fields = ("source_url", "claim_type", "evidence_quality", "extraction_status", "snippet")
+            if any(not isinstance(row.get(field), str) for field in fields):
+                raise ValueError(f"Incomplete evidence row in {path}")
+        else:
+            row.setdefault("depth", 0)
+        url = row.get("url" if key == "page_id" else "source_url")
+        parsed = urlparse(url) if isinstance(url, str) else None
+        if not parsed or parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError(f"Expected a source URL in {path}")
+    # Keep all provenance and reviewed fields. Allocate IDs only for unlabeled rows.
+    n = max(seen, default=0)
+    for row in rows:
+        if key not in row:
+            n += 1
+            row[key] = n
+    return rows
 
-    print(f"Wrote {len(pages)} pages and {len(evidence)} evidence items to {output_dir}")
+
+def run(input_path: Path, output_dir: Path, fixture_dir: Path | None = None,
+        *, plan_only: bool = False) -> None:
+    data = read_json(input_path, {})
+    if not isinstance(data, dict) or any(
+        not isinstance(data.get(k), str) or not data[k].strip() for k in IDENTITY
+    ):
+        raise ValueError(f"Missing required lab identity in {input_path}")
+    plan = build_lab_site_plan(data)
+    if data["lab_url"] not in plan["entry_urls"]:
+        raise ValueError("Expected an http(s) lab_url")
+    check_identity(output_dir / "lab_summary_input.json", data)
+    if not plan_only:
+        source = fixture_dir or output_dir
+        suffix = ""
+        if fixture_dir is not None and not any(
+            (source / f"{name}.jsonl").exists() for name in ("lab_pages", "lab_site_evidence")
+        ):
+            suffix = ".sample"
+        check_identity(source / f"lab_summary_input{suffix}.json", data)
+        pages = import_rows(source / f"lab_pages{suffix}.jsonl", "page_id", data["lab_id"])
+        evidence = import_rows(source / f"lab_site_evidence{suffix}.jsonl", "evidence_id", data["lab_id"])
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    write_if_changed(output_dir / "lab_summary_input.json", data)
+    write_if_changed(output_dir / "lab_site_plan.json", plan)
+    if plan_only:
+        print(f"Wrote site plan to {output_dir}")
+        return
+    write_if_changed(output_dir / "lab_pages.jsonl", pages, lines=True)
+    write_if_changed(output_dir / "lab_site_evidence.jsonl", evidence, lines=True)
+    print(f"Imported {len(pages)} pages and {len(evidence)} evidence items in {output_dir}")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Run lab-site-evidence-extraction from synthetic fixtures or HTML."
+        description=__doc__
     )
     parser.add_argument(
         "--input",
@@ -174,11 +193,14 @@ def main() -> int:
         "--fixtures",
         type=Path,
         default=None,
-        help="Directory with synthetic fixture files (lab_pages.jsonl, lab_site_evidence.jsonl).",
+        help="Explicit import directory (default: canonical JSONL in --out).",
     )
+    parser.add_argument("--plan-only", action="store_true", help="Write identity and scope before gathering evidence.")
     args = parser.parse_args()
-    args.out.mkdir(parents=True, exist_ok=True)
-    run(args.input, args.out, args.fixtures)
+    try:
+        run(args.input, args.out, args.fixtures, plan_only=args.plan_only)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     return 0
 
 
