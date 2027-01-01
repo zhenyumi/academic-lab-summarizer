@@ -1,0 +1,11 @@
+{
+  "lab_id": "example-lab-001",
+  "lab_name": "Doe Example Lab（虚构）",
+  "pi_name": "Jane Doe",
+  "institution": "Example University",
+  "lab_url": "https://example.org/doe-lab",
+  "as_of": "2026-05-15",
+  "identity_status": "verified",
+  "current_lab_start": "2022-09",
+  "report_language": "zh"
+}

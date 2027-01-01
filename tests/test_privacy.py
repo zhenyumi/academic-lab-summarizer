@@ -1,60 +1,29 @@
-"""Fictional, offline checks for privacy at collection and delivery boundaries."""
-from __future__ import annotations
-
+"""Synthetic privacy checks at the request, evidence, prose and delivery boundaries."""
 import json
-from pathlib import Path
+from urllib.parse import urlsplit
 import re
-import subprocess
-import sys
-import tempfile
-import unittest
+from test_build_dossier import DossierCase, SKILL
+from privacy import lookup_access, public_request, safe_public_url
 
 
-SKILL = Path(__file__).resolve().parents[1] / "academic-lab-summarizer"
-CLI = SKILL / "scripts/build_dossier.py"
+class Privacy(DossierCase):
+    def test_public_lookup_permissions_do_not_transfer(self):
+        checks = dict(available=True, isolated=True, read_only=True, public_only=True)
+        grant = {"index.search"}
+        self.assertEqual(lookup_access("index.search", signed_out=True, **checks), "anonymous")
+        self.assertEqual(lookup_access("index.search", signed_out=False, authorized=grant, **checks), "authorized")
+        for other in ("index.save", "second.search", "index"):
+            self.assertIsNone(lookup_access(other, signed_out=False, authorized=grant, **checks))
+        for missing in checks:
+            self.assertIsNone(lookup_access("index.search", signed_out=False, authorized=grant,
+                                            **dict(checks, **{missing: False})))
+        self.assertIsNone(lookup_access("index.search", signed_out=False, **checks))
+        url = "https://example.org/one"
+        for target, anonymous in ((url, False), (url + "/redirect", True)):
+            with self.assertRaises(ValueError):
+                public_request(target, [url], isolated=True, signed_out=anonymous)
 
-
-class PublicQueries(unittest.TestCase):
-    def test_guides_omit_automatic_identity_and_key_defaults(self):
-        self.assertIn("## Privacy before every request", (SKILL / "SKILL.md").read_text())
-        sources = SKILL / "modules/publications/references/sources"
-        guides = [*sources.rglob("*.md"), *SKILL.glob("modules/*/guide.md")]
-        self.assertTrue(guides)
-        for doc in guides:
-            with self.subTest(guide=doc.name):
-                text = doc.read_text()
-                self.assertIn("SKILL.md#privacy-before-every-request", text)
-                self.assertNotRegex(text, r"(?i)(?:mailto|email|api[_-]?key)\s*=|\$\{?\w*API_KEY")
-                for code in re.findall(chr(96)*3 + r"(?:bash|sh)\n(.*?)" + chr(96)*3, text, re.S):
-                    self.assertNotRegex(code, r"(?m)^\s*curl\s+(?!-q\b)")
-                    self.assertNotRegex(code, r"(?i)authorization:|x-api-key:|--cookie|--netrc|--user\b")
-                    if doc.name in ("unpaywall.md", "pubmed.md"):
-                        self.assertNotIn("curl ", code)
-
-
-class PrivateInputs(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.work = Path(tmp.name)
-        self.folder = self.work / "lab_summaries/example-lab-001"
-        self.reports = self.work / "reports/lab-summaries"
-        self.folder.mkdir(parents=True)
-
-    def run_cli(self, *flags, blocked=False):
-        run = subprocess.run([sys.executable, CLI, self.folder, *flags], capture_output=True,
-                             text=True, cwd=self.work)
-        result = run.stdout + run.stderr
-        if blocked:
-            self.assertEqual(run.returncode, 2, result)
-            self.assertIn("Privacy check:", result)
-            self.assertNotIn("PRIVATE_EXAMPLE", result)
-        else:
-            self.assertEqual(run.returncode, 0, result)
-        return result
-
-    def test_nested_personal_fields_and_sensitive_urls_do_not_reach_the_pipeline(self):
-        target = self.folder / "lab_summary_input.json"
+    def test_sensitive_fields_and_logs_stop_without_echo(self):
         for item in [
             {"applicantCV": "PRIVATE_EXAMPLE"},
             {"extra": [{"user_affiliation": "PRIVATE_EXAMPLE"}]},
@@ -64,46 +33,46 @@ class PrivateInputs(unittest.TestCase):
             {"lab_url": "https://example.org/?MaIlTo=PRIVATE_EXAMPLE%40example.org"},
             {"lab_url": "https://example.org/?user_id=PRIVATE_EXAMPLE"},
             {"lab_url": "https://PRIVATE_EXAMPLE@example.org/"},
+            {"headers": {"Authorization": "Bearer PRIVATE_EXAMPLE"}},
         ]:
             with self.subTest(field=next(iter(item))):
-                target.write_text(json.dumps(item))
-                output = self.run_cli("--check", blocked=True)
-                self.assertIn(target.name, output)
-                self.assertEqual(json.loads(target.read_text()), item)
-                self.assertFalse(self.reports.exists())
+                (self.folder / "publication_search_log.jsonl").write_text(json.dumps(item))
+                output = self.invoke("--check", fail=True)
+                self.assertIn("Privacy check", output)
+                self.assertNotIn("PRIVATE_EXAMPLE", output)
 
-    def test_log_and_review_cannot_leak_to_existing_reports(self):
-        self.run_cli("--example")
-        package, = list(self.reports.iterdir())
-        original = (package / "report.html").read_bytes()
-        log = self.folder / "publication_search_log.jsonl"
-        safe = json.dumps({"source": "pubmed", "outcome": "skipped", "activation_reason": "privacy"})
-        for data in [
-            {"query": "PRIVATE_EXAMPLE%40example.org"},
-            {"headers": {"Authorization": "Bearer PRIVATE_EXAMPLE"}},
-            {"details": ["https://example.org/?access_token=PRIVATE_EXAMPLE"]},
-        ]:
-            log.write_text(safe + "\n" + json.dumps(data) + "\n")
-            for args in [(), ("--check",), ("--prepare-review",), ("--finalize-only",)]:
-                result = self.run_cli(*args, blocked=True)
-                self.assertIn("publication_search_log.jsonl line 2", result)
-        log.unlink()
-        self.assertFalse((self.folder / "theme_review.json").exists())
-        report = self.folder / "report.md"
-        report.write_text(report.read_text() + "\nhttps://example.org/?token=PRIVATE_EXAMPLE\n")
-        self.run_cli("--finalize-only", blocked=True)
-        self.assertEqual(list(self.reports.iterdir()), [package])
-        self.assertEqual((package / "report.html").read_bytes(), original)
+        (self.folder / "publication_search_log.jsonl").unlink()
+        (self.folder / "lab_pages.jsonl").write_bytes(
+            self.alter("lab_pages.jsonl", fetched_at="PRIVATE_EXAMPLE")["lab_pages.jsonl"])
+        self.assertNotIn("PRIVATE_EXAMPLE", self.invoke("--check", fail=True))
 
-    def test_privacy_skip_preserves_unknown_coverage(self):
-        self.run_cli("--example")
-        (self.folder / "publication_candidates.jsonl").write_bytes(b"")
-        (self.folder / "publication_search_log.jsonl").write_text(json.dumps({
-            "source": "openalex", "outcome": "skipped", "activation_reason": "privacy",
-        }) + "\n")
-        self.run_cli()
-        audit = json.loads((self.folder / "publication_audit.json").read_text())
-        source = next(r for r in audit["source_status"]["sources"] if r["source"] == "openalex")
-        self.assertEqual((source["outcome"], source["activation_reason"]), ("skipped", "privacy"))
-        self.assertEqual(audit["source_status"]["coverage"], "unverified")
-        self.assertEqual(audit["metrics"]["sources_returning_no_results"], [])
+    def test_draft_and_source_labels_cannot_inject_links_or_private_material(self):
+        _, docs, _ = self.compile(self.compose(self.files, "Important!{{site:1}}"))
+        self.assertNotIn(b"![", docs["report.md"])
+        for text in ("资料：/mnt/data/CV", "说明“/home/test/a”", r"位置：C:\Users\Mock\doc",
+                     "x@example.org", "/home/test/file", "file:///tmp/some", "[x](javascript:foo)",
+                     "https://example.org/other", '<img src="unsafe">', "![image](pic)", "cookie: private"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                self.compile(self.compose(self.files, text + " {{site:1}}"))
+        files = self.alter("lab_pages.jsonl", title="[x](https://example.org/other)")
+        with self.assertRaises(ValueError):
+            self.compile(self.compose(files, "Text {{site:1}}"))
+        for host in ("127.0.0.1", "10.1.1.1", "localhost", "example.internal"):
+            self.assertFalse(safe_public_url(f"https://{host}/data"))
+
+    def test_symlinks_cannot_redirect_inputs_or_exports(self):
+        self.invoke()
+        external = self.workspace / "unrelated"
+        external.mkdir()
+        (self.workspace / "reader").symlink_to(external, target_is_directory=True)
+        self.invoke("--export-reader", fail=True)
+        self.assertFalse(list(external.iterdir()))
+        (self.folder / "publication_search_log.jsonl").symlink_to(external / "log")
+        self.invoke("--check", fail=True)
+
+    def test_fictional_material_uses_reserved_hosts_and_dummy_identifiers(self):
+        for path in (SKILL / "examples").glob("*.sample.*"):
+            contents = path.read_text()
+            for url in re.findall(r'https?://[^\s"<>]+', contents):
+                self.assertIn(urlsplit(url).hostname, ("example.org", "example.com", "example.net"))
+            self.assertNotRegex(contents, r"\b10\.(?!0000/)\d{4,9}/")

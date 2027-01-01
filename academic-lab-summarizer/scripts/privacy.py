@@ -5,20 +5,13 @@ identify the owner of a name in arbitrary prose or undo an external request.
 """
 from __future__ import annotations
 
-import hashlib
 import json
-from pathlib import Path
 import re
 from unicodedata import normalize
 from html import unescape
 from ipaddress import ip_address
 from urllib.parse import unquote, urlsplit
 
-from inputs import OBSERVATIONS
-from validate_lab_summary_manifest import EXPECTED_ARTIFACTS
-
-MANIFEST = "lab_summary_manifest.json"
-ARTIFACTS = OBSERVATIONS.union(*EXPECTED_ARTIFACTS.values(), {MANIFEST, "discipline_context.json"})
 _PRIVATE_FIELDS = {
     "user", "applicant", "requester", "myname", "myemail", "mycv", "myprofile",
     "cv", "resume", "coverletter", "preferences", "privatecontext", "privatenotes",
@@ -50,12 +43,12 @@ def _decode(text: str) -> str:
     return normalize("NFKC", text)
 
 
-def _check_record(text: str, filename: str, location: str) -> None:
+def read_record(text: str, location: str) -> dict:
     def stop():
         raise ValueError(f"Privacy check: {location}. Remove private fields, contact parameters or "
                          "credentials from the working copy. See references/input.md.")
 
-    def inspect(value, legacy_contact=False, root=False):
+    def inspect(value):
         if isinstance(value, dict):
             for key, item in value.items():
                 field = re.sub(r"[\W_]", "", _decode(key).casefold())
@@ -63,22 +56,12 @@ def _check_record(text: str, filename: str, location: str) -> None:
                         or field.endswith("apikey")):
                     stop()
                 inspect(key)
-                # Only the historical top-level public PI field can contain an address.
-                # It is never accepted in new evidence, notes, queries or reader files.
-                legacy = root and filename == "lab_profile.json" and key == "pi_email"
-                inspect(item, legacy_contact=legacy)
+                inspect(item)
         elif isinstance(value, list):
             for item in value:
                 inspect(item)
         elif isinstance(value, str):
-            decoded = _decode(value)
-            if _unsafe(decoded) or (not legacy_contact and _EMAIL.search(decoded)):
-                stop()
-
-    if filename.endswith(".md"):
-        check_text(text, location)
-        inspect(text)
-        return
+            check_text(value, location)
 
     def unique(rows):
         obj = dict(rows)
@@ -88,43 +71,19 @@ def _check_record(text: str, filename: str, location: str) -> None:
 
     try:
         obj = json.loads(text, object_pairs_hook=unique)
-        inspect(obj, root=True)
+        if not isinstance(obj, dict):
+            raise ValueError(f"{location}: expected a JSON object")
+        inspect(obj)
+        return obj
     except json.JSONDecodeError as exc:
-        where = location if filename.endswith(".jsonl") else f"{filename} line {exc.lineno}"
-        raise ValueError(f"{where}, column {exc.colno}: {exc.msg}") from None
-
-
-def check_workspace(directory: Path) -> dict[str, str]:
-    """Inspect the same bytes that will be used for change detection."""
-    return snapshot(directory, inspect_contents=True)
-
-
-def snapshot(directory: Path, *, inspect_contents: bool = False) -> dict[str, str]:
-    """Fingerprint known files. Never read unrelated notes or linked files."""
-    result = {}
-    for name in sorted(ARTIFACTS):
-        path = directory / name
-        if path.is_symlink() or (path.exists() and not path.is_file()):
-            raise ValueError(f"Expected a regular artifact file at {name}")
-        if not path.is_file():
-            continue
-        raw = path.read_bytes()
-        if inspect_contents:
-            text = raw.decode("utf-8-sig")
-            if name.endswith(".jsonl"):
-                for n, line in enumerate(text.splitlines(), 1):
-                    if line.strip():
-                        _check_record(line, name, f"{name} line {n}")
-            else:
-                _check_record(text, name, name)
-        result[name] = hashlib.sha256(raw).hexdigest()
-    return result
+        raise ValueError(f"{location}, line {exc.lineno}, column {exc.colno}: invalid JSON") from None
 
 
 _TRACKING = re.compile(
     r"(?:[?&#;]|\s)(?:utm_\w+|fbclid|gclid|session|auth|jwt|credential|e-?mail|user|"
     r"contact|account|access[-_]key|invite|key|sig|passwd|session[-_]token)\s*="
-    r"|(?:file://|(?:^|[\s(])(?:[a-z]:[\\/]+users[\\/]|/(?:home|users|root)/))"
+    r"|(?:\b(?:javascript|vbscript|file|tel):|data:(?:text|image|application)/|(?<![\w/])(?:[a-z]:[\\/]+users[\\/]|/(?:home|users|root|workspace|tmp|mnt|var)/|~[/\\]|\.\.[/\\]))"
+    r"|(?:lab_summaries|review-backups|snapshots)[/\\]|(?:lab_summary_input|dossier_review|bindings)\.json\b"
     r"|(?:^|\s)(?:my[_-]?(?:email|name|affiliation)|applicant[_-]?(?:name|id))\s*[:=]",
     re.I,
 )
@@ -137,7 +96,7 @@ def _unsafe(text: str) -> bool:
 def check_text(text: str, location: str) -> None:
     """Reject unsafe free-text patterns without including the matching value."""
     decoded = _decode(text)
-    if _unsafe(decoded) or _EMAIL.search(decoded):
+    if _unsafe(decoded) or _EMAIL.search(decoded) or re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\u202a-\u202e\u2066-\u2069]', decoded):
         raise ValueError(f"Privacy check: {location}. Remove contacts, private paths and request data.")
 
 

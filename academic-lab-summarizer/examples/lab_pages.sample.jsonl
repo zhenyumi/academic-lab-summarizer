@@ -1,0 +1,4 @@
+{"page_id": 1, "url": "https://example.org/doe-lab", "title": "Doe Example Lab · 研究与履历", "fetched_at": "2026-05-15T10:30:00Z", "status_code": 200}
+{"page_id": 2, "url": "https://example.org/doe-lab/people", "title": "实验室成员", "fetched_at": "2026-05-15T10:31:00Z", "status_code": 200}
+{"page_id": 3, "url": "https://example.org/doe-lab/publications", "title": "研究论文", "fetched_at": "2026-05-15T10:32:00Z", "status_code": 200}
+{"page_id": 4, "url": "https://example.org/doe-lab/join", "title": "博士后招聘公告（2026 年 4 月）", "fetched_at": "2026-05-15T10:33:00Z", "status_code": 200}

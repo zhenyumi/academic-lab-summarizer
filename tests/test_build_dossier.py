@@ -1,212 +1,116 @@
-"""Exercise the dossier CLI with an isolated fictional workspace."""
-
+"""The actual offline CLI and the evidence contract, with the bundled fictional lab."""
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 
+SKILL = Path(__file__).resolve().parents[1] / "academic-lab-summarizer"
+sys.path.insert(0, str(SKILL / "scripts"))
+from build_dossier import compile_report, example, save
+from inputs import header, snapshot
 
-ROOT = Path(__file__).resolve().parents[1]
-CLI = ROOT / "academic-lab-summarizer/scripts/build_dossier.py"
 
-
-class BuildDossier(unittest.TestCase):
+class DossierCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="example workspace ")
         self.addCleanup(tmp.cleanup)
         self.workspace = Path(tmp.name)
         self.folder = self.workspace / "lab_summaries/example-lab-001"
-        self.reports = self.workspace / "reports/lab-summaries"
+        self.reader = self.workspace / "reader" / self.folder.name
+        self.cli = SKILL / "scripts/build_dossier.py"
+        example(self.folder)
+        self.files = snapshot(self.folder)
 
     def invoke(self, *flags, fail=False):
-        run = subprocess.run([sys.executable, CLI, self.folder, *flags], cwd=self.workspace,
+        run = subprocess.run([sys.executable, self.cli, self.folder, *flags], cwd=self.workspace,
                              capture_output=True, text=True)
-        self.assertEqual(bool(run.returncode), fail, run.stdout + run.stderr)
-        return run.stderr if fail else run.stdout
+        self.assertEqual(run.returncode, 2 if fail else 0, run.stdout + run.stderr)
+        return run.stdout + run.stderr
 
-    def read(self, name):
-        return json.loads((self.folder / name).read_text(encoding="utf-8-sig"))
+    def compose(self, files, body):
+        return dict(files, **{"draft.md": (header(files) + "\n" + body).encode()})
 
-    def write(self, name, data):
-        (self.folder / name).write_text(json.dumps(data) + "\n", encoding="utf-8")
+    def compile(self, files):
+        return compile_report(files, self.folder.name)
 
-    def test_example_and_rerun_preserve_observations_and_review(self):
+    def alter(self, name, index=0, **fields):
+        lines = self.files[name].splitlines()
+        lines[index] = json.dumps(dict(json.loads(lines[index]), **fields)).encode()
+        return dict(self.files, **{name: b"\n".join(lines) + b"\n"})
+
+
+class BuildDossier(DossierCase):
+    def test_portable_cli_and_read_only_check(self):
+        self.cli = shutil.copytree(SKILL, self.workspace / "skill") / "scripts/build_dossier.py"
+        shutil.rmtree(self.folder)
         self.invoke("--example")
-        self.assertTrue(self.read("discipline_context.json")["guides"])
-        self.assertTrue(all(step["validation_status"] == "pass"
-                            for step in self.read("lab_summary_manifest.json")["steps"]))
-        self.write("publication_search_log.jsonl", {"source": "arxiv", "outcome": "timeout"})
-        self.write("funding_records.jsonl", {
-            "source_db": "other", "title": "Example support", "funder": "Example Funder",
-            "source_url": "https://example.org/support", "funding_type": "other", "status": "unknown",
-        })
-        raw = {name: (self.folder / name).read_bytes() for name in (
-            "lab_summary_input.json", "lab_pages.jsonl", "lab_site_evidence.jsonl",
-            "publication_candidates.jsonl", "publication_search_log.jsonl", "funding_records.jsonl",
-        )}
-        curated = self.read("publications.curated.json")
-        curated["publications"][0].update(match_tier="rejected", reviewed=True,
-                                          match_rationale="Manually excluded synthetic item.")
-        self.write("publications.curated.json", curated)
-        (self.folder / "private-notes.md").write_text("Exclude this file from the synthetic package.")
-        report = self.folder / "report.md"
-        report.write_text(report.read_text() + "\nA personal review note.\n")
-        self.invoke()
-        self.assertEqual("rejected", self.read("publications.curated.json")["publications"][0]["match_tier"])
-        for name, content in raw.items():
-            self.assertEqual(content, (self.folder / name).read_bytes(), name)
-        archived = next((self.folder / "review-backups").glob("*/report.md"))
-        self.assertIn("A personal review note.", archived.read_text())
-        self.assertEqual(2, len(list(self.reports.iterdir())))
-        index = (self.workspace / "reports/index.html").read_text()
-        for package in self.reports.iterdir():
-            self.assertTrue((package / "report.html").is_file())
-            self.assertIn(package.name, index)
-            self.assertFalse((package / "artifacts/private-notes.md").exists())
-
-    def test_finalize_only_preserves_review_and_rejects_broken_artifacts(self):
-        self.invoke("--example")
-        report = self.folder / "report.md"
-        original = report.read_text()
-        report.write_text(original + "\nReviewed synthetic report.\n")
-        before = {p.name: p.read_bytes() for p in self.folder.iterdir()
-                  if p.is_file() and p.name != "lab_summary_manifest.json"}
-        self.invoke("--finalize-only")
-        for filename, content in before.items():
-            self.assertEqual(content, (self.folder / filename).read_bytes(), filename)
-        self.assertTrue(any("Reviewed synthetic report." in (p / "report.md").read_text()
-                            for p in self.reports.iterdir()))
-
-        manifest = (self.folder / "lab_summary_manifest.json").read_bytes()
-        self.write("lab_profile.json", {"lab_id": self.folder.name})
-        self.invoke("--finalize-only", fail=True)
-        self.assertEqual(manifest, (self.folder / "lab_summary_manifest.json").read_bytes())
-        self.assertEqual(2, len(list(self.reports.iterdir())))
-
-    def test_finalization_requires_fresh_observations(self):
-        self.invoke("--example")
-        data = self.read("lab_summary_input.json")
-        self.write("lab_summary_input.json", dict(data, current_lab_start="2030"))
-        self.assertIn("full build", self.invoke("--finalize-only", fail=True))
-        self.assertEqual(1, len(list(self.reports.iterdir())))
-
-    def test_missing_foreign_or_invalid_inputs_cannot_overwrite_a_run(self):
-        self.folder.mkdir(parents=True)
-        self.assertIn("Missing required input", self.invoke(fail=True))
-        self.assertFalse(self.reports.exists())
-        self.invoke("--example")
-        self.assertIn("empty", self.invoke("--example", fail=True))
-        original = (self.folder / "lab_profile.json").read_bytes()
-        self.write("funding_records.jsonl", {"lab_id": "different-lab"})
-        self.assertIn("lab_id", self.invoke(fail=True))
-        (self.folder / "funding_records.jsonl").unlink()
-        self.write("publication_candidates.jsonl", {"candidate_id": 1})
-        self.invoke(fail=True)
-        self.assertEqual(original, (self.folder / "lab_profile.json").read_bytes())
-        self.assertEqual(1, len(list(self.reports.iterdir())))
-
-    def test_new_group_with_no_current_papers_produces_partial_report(self):
-        self.folder = self.workspace / "lab_summaries/synthetic-new-group"
-        self.folder.mkdir(parents=True)
-        url = "https://example.org/new-group"
-        self.write("lab_summary_input.json", {
-            "lab_id": self.folder.name, "pi_name": "A. Example", "institution": "Example University",
-            "lab_name": "Example Group", "lab_url": url, "disciplines": ["mathematics"],
-            "as_of": "2030-05-01", "current_lab_start": "2030",
-        })
-        self.write("lab_pages.jsonl", {"page_id": 1, "url": url, "depth": 0})
-        self.write("lab_site_evidence.jsonl", {
-            "evidence_id": 1, "lab_id": self.folder.name, "source_url": url,
-            "claim_type": "research_direction", "evidence_quality": "research_description",
-            "snippet": "The group studies synthetic patterns.", "extraction_status": "extracted",
-        })
-        candidates = self.folder / "publication_candidates.jsonl"
-        candidates.write_bytes(b"")
-        (self.folder / "publication_search_log.jsonl").write_text("".join(
-            json.dumps({"source": source, "outcome": "no_results"}) + "\n"
-            for source in ("openalex", "semantic_scholar")))
-        observed = (self.folder / "lab_site_evidence.jsonl").read_bytes()
-        self.invoke()
-        self.assertEqual(candidates.read_bytes(), b"")
-        self.assertEqual((self.folder / "lab_site_evidence.jsonl").read_bytes(), observed)
-        self.assertEqual(self.read("lab_summary_manifest.json")["overall_status"], "partial")
-        profile = self.read("lab_profile.json")
-        self.assertEqual(profile["confirmed_publication_count"], 0)
-        self.assertEqual(profile["publication_coverage"], "complete")
-        self.assertEqual(len(list(self.reports.glob("*/report.html"))), 1)
-
-    def test_examples_are_scoped_to_the_synthetic_directory(self):
-        self.folder = self.workspace / "lab_summaries/not-the-example"
         self.invoke("--example", fail=True)
-        self.assertFalse(self.folder.exists())
-        self.folder.mkdir(parents=True)
-        for name in ("lab_summary_input.json", "lab_pages.jsonl", "lab_site_evidence.jsonl",
-                     "publication_candidates.jsonl"):
-            self.write(name, {"lab_id": "foreign"})
-        self.assertIn("lab_id", self.invoke(fail=True))
-        self.assertFalse(self.reports.exists())
+        before = {p: p.read_bytes() for p in self.folder.rglob("*") if p.is_file()}
+        self.invoke("--check")
+        self.assertEqual(before, {p: p.read_bytes() for p in self.folder.rglob("*") if p.is_file()})
+        self.invoke("--export-reader")
+        self.assertEqual(snapshot(self.folder), self.files)
+        self.assertTrue((self.reader / "report.html").is_file())
 
-    def test_check_identifies_next_action_without_changing_any_file(self):
-        self.folder.mkdir(parents=True)
-        self.assertIn("lab_summary_input.json", self.invoke("--check", fail=True))
-        self.assertFalse(list(self.folder.iterdir()))
-        self.invoke("--example")
-        identity = self.read("lab_summary_input.json")
-        self.write("lab_summary_input.json", dict(identity, identity_status="ambiguous"))
-        self.assertIn("unresolved PI identity", self.invoke("--check", fail=True))
-        self.write("lab_summary_input.json", identity)
-        pages = self.folder / "lab_pages.jsonl"
-        first = pages.read_text(encoding="utf-8-sig").splitlines()[0] + "\n"
-        pages.write_text(first + "{invalid\n")
-        original = {p.name: p.read_bytes() for p in self.folder.iterdir() if p.is_file()}
-        error = self.invoke("--check", fail=True)
-        self.assertIn("lab_pages.jsonl line 2, column", error)
-        self.assertNotIn("Traceback", error)
-        self.assertEqual(original, {p.name: p.read_bytes() for p in self.folder.iterdir() if p.is_file()})
-        pages.write_text(first * 2)
-        self.assertIn("line 2: duplicate page_id", self.invoke("--check", fail=True))
-        self.assertEqual(len(list(self.reports.iterdir())), 1)
+    def test_rewrite_reorder_and_focus_without_model_fields(self):
+        first = "Rolling review. {{site:4 site:5}}"
+        second = "This work describes a change in direction. {{paper:3}}"
+        for body in (first, f"## Research\n{second}\n\n{first}", f"{first}\n### Results\n- {second}"):
+            _, docs, _ = self.compile(self.compose(self.files, body))
+            for data in docs.values():
+                self.assertIn(b"Rolling review.", data)
+                self.assertEqual(b"example.org/papers/2" in data, second in body)
+        site_only = {k: v for k, v in self.files.items() if k.startswith("lab_")}
+        self.compile(self.compose(site_only, "An imaging and tracking role. {{site:4}}"))
+        for bad in ("", "## Heading", "Unsupported claim.", "X {{site:6}}", "X {{paper:999}}",
+                    "X {{site:4}}\nUncited.", "X {{site:4}} {{missing}}"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.compile(self.compose(self.files, bad))
 
-    def test_durable_review_and_recovery_from_a_generated_file_edit(self):
-        self.invoke("--example")
-        generated = self.read("research_theme_profile.json")
-        generated["research_themes"][0]["description"] = "Edited synthetic description."
-        self.write("research_theme_profile.json", generated)
-        self.assertIn("--prepare-review", self.invoke(fail=True))
-        self.invoke("--prepare-review")
-        review = self.read("theme_review.json")
-        self.assertEqual(review["themes"][0]["description"], "Edited synthetic description.")
-        self.assertIn("already exists", self.invoke("--prepare-review", fail=True))
-        self.assertEqual(self.read("theme_review.json"), review)
+    def test_missing_foreign_invalid_or_unvisited_records_do_not_overwrite(self):
+        target = save(self.folder, self.files)
+        for change in ({"lab_id": "another"}, {"evidence_id": 2}, {"evidence_id": True},
+                       {"source_url": "https://example.org/other"},
+                       {"methods": [{"verified": True, "quote": "unsupported"}]},
+                       {"career_event": {"start": "2025", "end": "2024"}}):
+            files = self.alter("lab_site_evidence.jsonl", **change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                save(self.folder, self.compose(files, "Observation. {{site:1}}"))
+        for change in ({"identity_status": "unresolved"}, {"as_of": "2025-02-29"}, {"as_of": "2024-01-01"}):
+            name = "lab_summary_input.json"
+            files = self.files | {name: json.dumps(dict(json.loads(self.files[name]), **change)).encode()}
+            with self.assertRaises(ValueError):
+                self.compile(self.compose(files, "Observation. {{site:1}}"))
+        self.assertEqual([target], list(target.parent.iterdir()))
 
-        revised = "Reviewed description of synthetic observations."
-        review["themes"][0]["description"] = revised
-        self.write("theme_review.json", review)
-        self.assertIn("full build", self.invoke("--finalize-only", fail=True))
-        self.invoke()
-        self.assertEqual(self.read("research_theme_profile.json")["theme_source"], "reviewed")
-        self.assertIn(revised, json.dumps(self.read("lab_profile.json")["research_themes"]))
-        self.assertIn(revised, (self.folder / "report.md").read_text())
-        self.assertTrue(any(revised in file.read_text() for file in self.reports.glob("*/report.html")))
-        review["themes"][0]["supporting_work_ids"] = ["doi:10.0000/missing"]
-        self.write("theme_review.json", review)
-        self.assertIn("theme", self.invoke("--check", fail=True).lower())
-        self.assertEqual(self.read("theme_review.json"), review)
-        self.assertEqual(len(list(self.reports.iterdir())), 2)
+    def test_passage_requires_its_own_version_and_reading(self):
+        for change in ({"candidate_id": 2}, {"source_version": "doi:10.0000/example.2"},
+                       {"source_url": "https://example.org/papers/2"}, {"reading_level": "metadata_only"},
+                       {"access_level": "abstract"}, {"locator": ""}, {"snippet": ""}):
+            files = self.alter("publication_evidence.jsonl", **change)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.compile(self.compose(files, "Result. {{paper:1}}"))
+        files = {k: raw.replace(b"example.org/papers/2", b"example.org/papers/1")
+                 for k, raw in self.files.items()}
+        with self.assertRaises(ValueError):
+            self.compile(self.compose(files, "Different works. {{paper:1 paper:3}}"))
+        for change in ({"source_validation_status": "unverified"}, {"match_evidence": {}},
+                       {"publication_notice": {"kind": "withdrawn", "date": "2025-01-01",
+                                               "source_url": "https://example.org/notice"}}):
+            files = self.alter("publication_candidates.jsonl", **change)
+            with self.assertRaises(ValueError):
+                self.compile(self.compose(files, "Result. {{paper:1}}"))
 
-    def test_finalization_rechecks_all_audits_and_preserves_the_last_package(self):
-        self.invoke("--example")
-        package, = self.reports.iterdir()
-        html = (package / "report.html").read_bytes()
-        for filename in ("lab_site_audit.json", "publication_audit.json", "lab_summary_audit.json"):
-            with self.subTest(audit=filename):
-                original = (self.folder / filename).read_bytes()
-                audit = self.read(filename)
-                audit["metrics"][next(iter(audit["metrics"]))] = 999
-                self.write(filename, audit)
-                self.invoke("--finalize-only", fail=True)
-                (self.folder / filename).write_bytes(original)
-                self.assertEqual([package], list(self.reports.iterdir()))
-                self.assertEqual(html, (package / "report.html").read_bytes())
+    def test_new_counterevidence_and_changed_dates_invalidate_a_draft(self):
+        site = "lab_site_evidence.jsonl"
+        closing = self.alter(site, 3, evidence_id=7, posted_date="2026-05-15", snippet="Filled.",
+                             notice_review=dict(scope="full_notice", status="filled", basis="Filled."))
+        new = self.files[site] + closing[site].splitlines()[3] + b"\n"
+        for files in (self.files | {site: new}, self.alter("publication_evidence.jsonl", snippet="Revised."),
+                      self.files | {"lab_summary_input.json": self.files["lab_summary_input.json"].replace(
+                          b"2026-05-15", b"2026-05-16")}):
+            with self.assertRaises(ValueError):
+                self.compile(files)

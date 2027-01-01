@@ -1,144 +1,165 @@
-"""Read one private dossier's inputs and give a precise next action on failure."""
-from __future__ import annotations
-
-from datetime import date
+"""Read the private observations once. Resolve usable passages before parsing the draft."""
+from datetime import datetime
+from hashlib import sha256
 import json
-from pathlib import Path
 from urllib.parse import urlsplit
 
-from select_disciplines import select
+from investigation import summarize
+from privacy import check_access_fields, check_text, read_record, safe_public_url
+from publication_versions import date_range, version_id
+from publications import curate
 
-REQUIRED = {
-    "lab_summary_input.json": "Verify the PI and institution on the official page. See references/input.md.",
-    "lab_pages.jsonl": "Record the pages visited. See modules/site/guide.md.",
-    "lab_site_evidence.jsonl": "Record per-claim excerpts or an explicit research gap. See modules/site/guide.md.",
-    "publication_candidates.jsonl": "Record one row per result. If none, keep an empty file and log search outcomes. See modules/publications/guide.md.",
-}
-OBSERVATIONS = set(REQUIRED) | {"publication_search_log.jsonl", "funding_records.jsonl", "theme_review.json",
-                                "funding_search_log.jsonl", "dossier_review.json"}
-FIELDS = {
-    "lab_pages.jsonl": ("url",),
-    "lab_site_evidence.jsonl": ("source_url", "claim_type", "snippet", "extraction_status", "evidence_quality"),
-    "publication_candidates.jsonl": ("candidate_id", "source_db", "source_id", "title", "year", "authors",
-                                      "publication_type", "match_evidence"),
-    "publication_search_log.jsonl": ("source", "outcome"),
-}
+FILES = ("lab_summary_input.json", "lab_pages.jsonl", "lab_site_evidence.jsonl",
+         "publication_candidates.jsonl", "publication_search_log.jsonl", "publication_evidence.jsonl",
+         "funding_records.jsonl", "funding_search_log.jsonl", "draft.md")
+LEVELS = ("abstract", "partial_text", "full_text")
 
 
-def record(text, location, lab_id):
-    try:
-        item = json.loads(text)
-    except json.JSONDecodeError as exc:
-        where = location if " line " in location else f"{location} line {exc.lineno}"
-        raise ValueError(f"{where}, column {exc.colno}: {exc.msg}") from None
-    if not isinstance(item, dict):
-        raise ValueError(f"{location}: expected a JSON object, not an array or scalar")
-    if item.get("lab_id", lab_id) != lab_id:
-        raise ValueError(f"{location}: mismatched lab_id. Keep each lab in its own directory.")
-    return item
+def snapshot(folder):
+    files = {}
+    for name in FILES:
+        path = folder / name
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise ValueError(f"Expected a regular private file for {name}")
+        if path.is_file():
+            files[name] = path.read_bytes()
+    return files
 
 
-def check_identity(data, folder):
-    for field in ("lab_id", "pi_name", "lab_name", "institution", "lab_url"):
-        value = data.get(field)
-        if not isinstance(value, str) or not value.strip() or value.lstrip().startswith("<"):
-            raise ValueError(f"lab_summary_input.json: verify and supply {field}. See references/input.md.")
-    if data["lab_id"] != folder.name:
-        raise ValueError("lab_summary_input.json: lab_id differs from the directory. Check the workspace.")
-    if data.get("identity_status", "verified") != "verified":
-        raise ValueError("lab_summary_input.json: unresolved PI identity. Request the official URL or institution before continuing.")
-    url = urlsplit(data["lab_url"])
-    if url.scheme not in ("http", "https") or not url.hostname or any(c.isspace() for c in data["lab_url"]):
-        raise ValueError("lab_summary_input.json: supply the official http(s) lab_url.")
-    if "as_of" in data:
-        try:
-            if date.fromisoformat(data["as_of"]).isoformat() != data["as_of"]:
-                raise ValueError()
-        except (TypeError, ValueError):
-            raise ValueError("lab_summary_input.json: as_of must be a valid YYYY-MM-DD date.") from None
-    if not isinstance(data.get("biomedical_relevant", False), bool):
-        raise ValueError("lab_summary_input.json: biomedical_relevant must be true or false without quotes.")
-    if data.get("report_language", "en") not in ("zh", "en"):
-        raise ValueError("lab_summary_input.json: report_language must be zh or en.")
-    count = data.get("representative_count")
-    if count is not None and (type(count) is not int or count < 0):
-        raise ValueError("representative_count must be a nonnegative integer or null.")
-    years = data.get("year_range")
-    if years is not None and (not isinstance(years, list) or len(years) != 2
-            or any(type(v) is not int for v in years) or years[1] < years[0]):
-        raise ValueError("lab_summary_input.json: year_range must be [first_year, last_year].")
+def digest(files):
+    stamps = {name: sha256(data).hexdigest() for name, data in files.items()}
+    return sha256(json.dumps(stamps, sort_keys=True).encode()).hexdigest()
 
 
-def check_inputs(directory: Path, files: set[str]):
-    """Read only the explicit allowlist, in workflow order. Never patch source files."""
-    ordered = [*REQUIRED, *sorted(files - set(REQUIRED))]
-    for name in ordered:
-        path = directory / name
-        if not path.is_file():
-            raise ValueError(f"Missing required input {name}. {REQUIRED[name]}")
-        if name.endswith(".json"):
-            item = record(path.read_text(encoding="utf-8-sig"), name, directory.name)
-            if name == "lab_summary_input.json":
-                check_identity(item, directory)
-                context, paths = select(item)
-                print("Read:", ", ".join(map(str, paths)), flush=True)
-                for warning in context["warnings"]:
-                    print("Guide warning:", warning)
-        elif name.endswith(".jsonl"):
-            seen = {}
-            identifier = {"publication_candidates.jsonl": "candidate_id", "lab_pages.jsonl": "page_id",
-                          "lab_site_evidence.jsonl": "evidence_id"}.get(name)
-            with path.open(encoding="utf-8-sig") as stream:
-                for n, line in enumerate(stream, 1):
-                    if not line.strip():
-                        continue
-                    location = f"{name} line {n}"
-                    item = record(line, location, directory.name)
-                    missing = [key for key in FIELDS.get(name, ()) if key not in item]
-                    if missing:
-                        raise ValueError(f"{location}: missing {', '.join(missing)}. {REQUIRED.get(name, 'See modules/publications/guide.md.')}")
-                    if identifier and identifier in item:
-                        value = item[identifier]
-                        if type(value) is not int:
-                            raise ValueError(f"{location}: {identifier} must be an integer.")
-                        if value in seen:
-                            raise ValueError(f"{location}: duplicate {identifier} {value} from line {seen[value]}. Check both rows.")
-                        seen[value] = n
-                    if name == "publication_candidates.jsonl":
-                        if not isinstance(item["authors"], list) or not isinstance(item["match_evidence"], dict):
-                            raise ValueError(f"{location}: supply authors as an array and match_evidence as an object.")
-    return context
+def header(files):
+    # Include negative searches and uncited counterevidence. Edits to prose are independent.
+    stamp = digest({k: v for k, v in files.items() if k != "draft.md"})
+    return f"<!-- evidence {stamp[:24]} -->"
 
 
-def prepare_review(directory: Path) -> Path:
-    """Seed a durable review from existing themes without touching a previous review."""
-    target = directory / "theme_review.json"
-    if target.exists():
-        raise ValueError("theme_review.json already exists. Edit that file and run a full build.")
-    names = ("publications.curated.json", "research_theme_profile.json")
-    if any(not (directory / name).is_file() for name in names):
-        raise ValueError("Run a full build before --prepare-review to obtain eligible works and themes.")
-    papers, profile = [record((directory / name).read_text(encoding="utf-8-sig"), name, directory.name)
-                       for name in names]
-    for name, data, key in ((names[0], papers, "publications"), (names[1], profile, "research_themes")):
-        if not isinstance(data.get(key), list) or any(not isinstance(r, dict) for r in data[key]):
-            raise ValueError(f"{name}: {key} must be a list of records. Restore the previous file before review.")
-    ids = {p["candidate_id"]: p["work_id"] for p in papers["publications"]
-           if p.get("match_tier") in ("confirmed", "likely") and p.get("work_id")}
-    rows = []
-    for item in profile["research_themes"]:
-        refs = item.get("supporting_publications", [])
-        if not all(ref in ids for ref in refs):
-            raise ValueError("A theme references a missing or excluded work. Check supporting_publications.")
-        rows.append({
-            "name": item["name"], "description": item.get("description", ""),
-            "confidence": item.get("confidence", "low"),
-            "supporting_work_ids": [ids[ref] for ref in refs],
-            "supporting_site_evidence_ids": item.get("supporting_site_evidence_ids", []),
-        })
-    if not rows:
-        raise ValueError("No themes to copy. Gather evidence or provide a supported theme manually as in modules/publications/guide.md.")
-    content = json.dumps({"lab_id": directory.name, "themes": rows}, indent=2, ensure_ascii=False)
-    with target.open("x", encoding="utf-8") as stream:
-        stream.write(content + "\n")
-    return target
+def required(row, *fields):
+    for key in fields:
+        if not isinstance(row.get(key), str) or not row[key].strip():
+            raise ValueError(f"Missing or empty {key}")
+
+
+def check_identity(lab, lab_id):
+    required(lab, "pi_name", "institution", "lab_name", "lab_url", "as_of")
+    if (lab.get("lab_id") != lab_id or lab.get("identity_status") != "verified"
+            or not safe_public_url(lab["lab_url"])):
+        raise ValueError("Verify the official group, PI and lab_id before building")
+    if lab.get("report_language", "en") not in ("en", "zh"):
+        raise ValueError("Use zh or en for report_language")
+    if len(lab["as_of"]) != 10 or date_range(lab["as_of"], "as_of")[0].isoformat() != lab["as_of"]:
+        raise ValueError("Use YYYY-MM-DD for as_of")
+
+
+def rows(files, name, lab, key=None):
+    filename = name + ".jsonl"
+    seen = set()
+    for i, line in enumerate(files.get(filename, b"").decode("utf-8-sig").splitlines(), 1):
+        if not line.strip():
+            continue
+        where = f"{filename} line {i}"
+        row = read_record(line, where)
+        if row.get("lab_id", lab["lab_id"]) != lab["lab_id"]:
+            raise ValueError(f"{where}: mismatched lab_id")
+        if key:
+            value = row.get(key)
+            if type(value) is not int or value < 1 or value in seen:
+                raise ValueError(f"{where}: invalid or duplicate {key}")
+            seen.add(value)
+        if "source_url" in row and not safe_public_url(row["source_url"]):
+            raise ValueError(f"{where}: invalid source_url")
+        check_access_fields(row, where)
+        yield row
+
+
+def site_sources(files, lab, sources):
+    pages = {}
+    for page in rows(files, "lab_pages", lab, "page_id"):
+        if not safe_public_url(page.get("url")):
+            raise ValueError("Invalid page URL")
+        if "fetched_at" in page:
+            try:
+                fetched = datetime.fromisoformat(page["fetched_at"]).date()
+            except (ValueError, TypeError):
+                raise ValueError("Use an ISO date or timestamp for fetched_at") from None
+            if fetched.isoformat() > lab["as_of"]:
+                raise ValueError("Page observation postdates as_of")
+        if 200 <= page.get("status_code", 200) < 300:
+            pages[page["url"]] = page.get("title") or urlsplit(page["url"]).hostname
+
+    usable = []
+    for row in rows(files, "lab_site_evidence", lab, "evidence_id"):
+        required(row, "claim_type", "source_url")
+        if row.get("extraction_status") in ("skipped", "unavailable"):
+            continue
+        required(row, "snippet")
+        if row.get("evidence_quality") in ("none", "link_text_only"):
+            continue
+        url = row["source_url"]
+        if (url not in pages or row.get("extraction_status") not in ("extracted", "partial")
+                or row.get("evidence_quality") not in ("research_description", "profile_snippet")):
+            raise ValueError("Bind each excerpt to a successful page, extraction status and evidence quality")
+        for name in ("career_event", "person"):
+            event = row.get(name, {})
+            start = date_range(event["start"], "start")[0] if event.get("start") else None
+            end = date_range(event["end"], "end")[1] if event.get("end") else None
+            if start and end and start > end:
+                raise ValueError("Career or membership dates in reverse order")
+        for method in row.get("methods", []):
+            if method.get("verified") and (not method.get("quote") or method["quote"] not in row["snippet"]):
+                raise ValueError("Verify the method against this excerpt")
+        sources[f"site:{row['evidence_id']}"] = (url, pages[url])
+        usable.append(row)
+    return usable
+
+
+def paper_sources(files, lab, sources):
+    candidates = list(rows(files, "publication_candidates", lab, "candidate_id"))
+    log = list(rows(files, "publication_search_log", lab))
+    works = curate(lab, candidates, log)
+    original = {c["candidate_id"]: c for c in candidates}
+    eligible = {n for w in works if w["match_tier"] in ("confirmed", "historical") or w.get("team_only")
+                for n in w["source_candidate_ids"]}
+    versions = {}
+    for passage in rows(files, "publication_evidence", lab, "evidence_id"):
+        required(passage, "source_url", "source_version", "locator", "snippet")
+        cid = passage.get("candidate_id")
+        item = original.get(cid)
+        if (type(cid) is not int or not item or version_id(item) != passage["source_version"]
+                or passage["source_url"] != item["source_url"]):
+            raise ValueError("Paper excerpt, candidate, version and URL must refer to the same record")
+        read, access = passage.get("reading_level"), passage.get("access_level")
+        if read not in LEVELS or access not in LEVELS or LEVELS.index(read) > LEVELS.index(access):
+            raise ValueError("A reading needs at least an abstract and cannot exceed access")
+        if cid in eligible and item["source_validation_status"] == "verified":
+            url = item["source_url"]
+            if versions.setdefault(url, passage["source_version"]) != passage["source_version"]:
+                raise ValueError("Use distinct original URLs for different paper versions")
+            sources[f"paper:{passage['evidence_id']}"] = (item["source_url"], item["title"])
+    return works
+
+
+def collect(files, lab_id):
+    if "lab_summary_input.json" not in files:
+        raise ValueError("Create lab_summary_input.json. See references/input.md")
+    lab = read_record(files["lab_summary_input.json"].decode("utf-8-sig"), "lab_summary_input.json")
+    check_identity(lab, lab_id)
+    sources = {}
+    site = site_sources(files, lab, sources)
+    works = paper_sources(files, lab, sources)
+    grants = list(rows(files, "funding_records", lab)) if "funding_records.jsonl" in files else None
+    checks = summarize(lab, site, grants, list(rows(files, "funding_search_log", lab)))
+    for row in grants or []:
+        required(row, "title", "source_url", "snippet")
+        sources[f"grant:{row['record_id']}"] = (row["source_url"], row["title"])
+    fields = ("work_id", "match_tier", "source_candidate_ids", "team_only", "author_identity",
+              "research_stage", "lab_contribution", "author_rank", "author_roles", "preprint_date",
+              "preprint_date_status", "publication_notice", "resources")
+    checks["works"] = [{k: w[k] for k in fields if k in w} for w in works]
+    checks["citations"] = list(sources)
+    if "draft.md" in files:
+        check_text(files["draft.md"].decode("utf-8-sig"), "draft.md")
+    return lab, sources, checks
