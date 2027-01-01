@@ -319,19 +319,47 @@ def _check_observations(directory, sample, plan, raw, curated, evidence, audit, 
     if lab["pi_name"] != plan["pi_name"] or lab.get("lab_id") != curated["lab_id"]:
         return ["Mismatched PI or lab identity in publication inputs"]
     errors = []
+    if identity and (identity.get("publication_run_id") != plan.get("publication_run_id")
+                     or ("as_of" in plan and identity.get("as_of") != plan["as_of"])):
+        errors.append("Stale publication_search_plan.json. Check publication_run_id and as_of.")
     indexed = {row["candidate_id"]: row for row in raw}
     merged, _ = runner["deduplicate_candidates"](raw)
-    work_ids = {p["work_id"]: (p["candidate_id"], p["source_candidate_ids"]) for p in merged}
+    by_work = {p["work_id"]: p for p in merged}
     for pub in curated["publications"]:
         cid = pub["candidate_id"]
-        if work_ids.get(pub.get("work_id")) != (cid, pub.get("source_candidate_ids")):
+        expected = by_work.get(pub.get("work_id"))
+        if not expected or expected["candidate_id"] != cid or expected["source_candidate_ids"] != pub.get("source_candidate_ids"):
             errors.append(f"Candidate {cid} has a work_id inconsistent with its source observations")
+            continue
+        for field in ("source_db", "source_id", "source_url", "source_validation_status", "publication_type",
+                      "doi", "published_doi", "preprint_doi", "preprint_date", "preprint_date_source_url",
+                      "preprint_date_status", "online_date", "year", "resources", "publication_notice", "run_id", "search_id"):
+            if ("as_of" not in plan and expected.get("preprint_date_status") == "year_only"
+                    and field in ("preprint_date", "preprint_date_status") and field not in pub):
+                continue  # Older snapshots store only the standalone preprint year.
+            if pub.get(field) != expected.get(field):
+                errors.append(f"Candidate {cid} has unsupported {field}. Rebuild from source observations.")
+        if runner["withheld"](expected) and (pub.get("author_identity") != "rejected"
+                                             or pub["match_tier"] != "rejected" or pub.get("team_only")):
+            errors.append(f"Candidate {cid} must be withheld following a publication notice")
+        if expected.get("source_validation_status") == "mismatch" and (
+                pub.get("author_identity") != "rejected" or pub["match_tier"] != "rejected" or
+                any(row.get("source_url") for row in evidence if row["candidate_id"] == cid)):
+            errors.append(f"Candidate {cid} cannot cite a mismatched source")
+        if pub["match_tier"] in ("confirmed", "likely"):
+            if expected.get("source_validation_status") in ("unverified", "unavailable"):
+                errors.append(f"Candidate {cid} requires a verified source before attribution")
+            when = runner["timing"](expected, lab)
+            if (when == "before" or (when == "cross_stage" and pub.get("research_stage") != "cross_stage")
+                    or (when == "uncertain" and pub.get("lab_contribution") not in ("led", "co_led", "collaboration"))):
+                errors.append(f"Candidate {cid} requires review of project timing")
         sources = [indexed[key] for key in pub.get("source_candidate_ids", [cid])]
         excluded = pub["match_tier"] == "rejected" and pub.get("author_identity") == "rejected"
         if any(runner["_pi_absent"](row, lab["pi_name"]) for row in sources) and not excluded:
             errors.append(f"Candidate {cid} must exclude the PI based on a complete author list")
         if pub.get("team_only"):
-            team = runner["team_source"](sources, lab)
+            version_id = runner["_version_id"]
+            team = runner["team_source"]([r for r in sources if version_id(r) == version_id(pub)], lab)
             if (not team or not excluded or pub["team_only"] is not True or pub.get("reviewed") is not True
                     or any(pub.get(field) for field in ("pi_is_senior_author", "corresponding_author",
                                                         "co_corresponding_author"))

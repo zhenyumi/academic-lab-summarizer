@@ -188,8 +188,13 @@ class Reader(unittest.TestCase):
         manifest = json.loads((published / "report_manifest.json").read_text())
         for row in manifest["brief"]:
             self.assertIn(row["text"], markdown)
-            for document in (report, summary):
-                self.assertIn(reader.BUILDER["e"](row["text"]), document)
+            self.assertIn(reader.BUILDER["e"](row["text"]), report)
+        self.assertEqual(manifest["reading_layout"], 3)
+        self.assertNotEqual(manifest["brief"], manifest["index_brief"])
+        for row in manifest["index_brief"]:
+            self.assertIn(reader.BUILDER["e"](row["text"]), summary)
+        for phrase in ("检索覆盖不完整", "余缺未核实", "在研项目未核实"):
+            self.assertIn(phrase, summary)
 
     def test_body_links_including_angle_destinations_lists_tables_and_notes(self):
         html = reader.BUILDER["md_to_html"](

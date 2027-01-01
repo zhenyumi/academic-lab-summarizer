@@ -115,7 +115,11 @@ class AdaptiveReview(unittest.TestCase):
         self.assertEqual(len(list(self.packages.iterdir())), 3)
         self.run_cli("--export-reader", "--history")
         with ZipFile(self.workspace / "reader/example-lab-001/reader.zip") as archive:
-            for page in ["report.html", "report.md", "index.html"]:
+            index = archive.read("index.html").decode()
+            self.assertIn("检索覆盖不完整", index)
+            self.assertNotIn("一个虚构研究设想。", index)
+            self.assertNotIn("当前进度如何", index)
+            for page in ["report.html", "report.md", "history/01/report.html", "history/01/report.md"]:
                 body = archive.read(page).decode()
                 for phrase in ("范围待核", "当前进度如何", "一个虚构研究设想。"):
                     self.assertIn(phrase, body)

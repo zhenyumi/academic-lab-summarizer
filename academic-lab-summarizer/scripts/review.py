@@ -2,6 +2,9 @@
 from datetime import date
 from hashlib import sha256
 import json
+import re
+import runpy
+from pathlib import Path
 
 FILE = "dossier_review.json"
 PAPER_FIELDS = {"work_id", "article_kind", "access_level", "reading_level", "source_url",
@@ -20,7 +23,7 @@ def plain(value):
             and not any(mark in value for mark in ("](", "<script", "://")))
 
 
-def catalog(site, curated, funding):
+def catalog(site, curated, funding, *, layout=3):
     """Return stable key -> (content stamp, current reference, URL, date-sensitive)."""
     rows = {}
 
@@ -58,6 +61,12 @@ def catalog(site, curated, funding):
                 "source_url", "full_text_url", "open_access_url", "pdf_url", "abstract_source_url",
                 "abstract", "abstract_excerpt", "match_tier", "research_stage",
                 "lab_contribution", "author_identity", "match_evidence", "preprint_date")
+        if layout == 3:
+            # New facts invalidate dependent readings even with an unchanged DOI.
+            extras = ("online_date", "preprint_date_status", "preprint_date_source_url",
+                      "resources", "published_doi", "author_position", "corresponding_author",
+                      "co_corresponding_author", "version_id", "article_kind", "source_validation_status", "publication_notice")
+            keys += tuple(k for k in extras if k in work)
         add("work:" + work["work_id"], {k: work.get(k) for k in keys},
             f"pub:{work['candidate_id']}", work["source_url"])
     for row in funding or []:
@@ -70,7 +79,12 @@ def template(inputs, sources):
     return {"version": 1, "lab_id": inputs["lab_id"],
             "as_of": inputs.get("as_of") or date.today().isoformat(), "reviewer": "agent",
             "sources": {k: v[0] for k, v in sources.items()},
-            "findings": [], "papers": [], "questions": []}
+            "findings": [], "papers": [], "questions": [], "leads": []}
+
+
+def grouping_key(item):
+    return ("question_key" not in item or (plain(item["question_key"]) and
+            re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,79}", item["question_key"])))
 
 
 def resolve(review, lab_id, as_of, sources, curated):
@@ -78,7 +92,7 @@ def resolve(review, lab_id, as_of, sources, curated):
     result = {"papers": [], "findings": [], "questions": [], "stale": []}
     if review is None:
         return result
-    allowed = {"version", "lab_id", "as_of", "reviewer", "sources", "findings", "papers", "questions"}
+    allowed = {"version", "lab_id", "as_of", "reviewer", "sources", "findings", "papers", "questions", "leads"}
     require(isinstance(review, dict) and not review.keys() - allowed and
             type(review.get("version")) is int and review["version"] == 1
             and review.get("lab_id") == lab_id, "header", "check v1 fields and lab_id")
@@ -97,6 +111,9 @@ def resolve(review, lab_id, as_of, sources, curated):
         return {"reviewer": reviewer, "as_of": when}
 
     meta({}, "header")
+    if "leads" in review:
+        validate = runpy.run_path(str(Path(__file__).with_name("investigation.py")))["validate_leads"]
+        validate(review["leads"], as_of)
     for group in ("papers", "findings", "questions"):
         require(isinstance(review.get(group, []), list), group, "expected a list")
     seen = set()
@@ -115,7 +132,8 @@ def resolve(review, lab_id, as_of, sources, curated):
             else:
                 keys = item.get("refs")
                 require(not fields - {"title", "finding", "interpretation", "limitations", "follow_up",
-                                      "refs", "highlight", "time_sensitive", "kind"}, path,
+                                      "refs", "highlight", "time_sensitive", "kind",
+                                      "section", "takeaway", "question_key"}, path,
                         "unknown finding field; facts and counts belong in source records")
                 require(isinstance(keys, list) and keys and all(plain(k) for k in keys), path,
                         "supply source keys in refs or move the item to questions")
@@ -123,6 +141,11 @@ def resolve(review, lab_id, as_of, sources, curated):
                         and all(plain(item[k]) for k in ("interpretation", "limitations", "follow_up") if k in item)
                         and all(type(item[k]) is bool for k in ("highlight", "time_sensitive") if k in item),
                         path, "use plain text and boolean flags")
+                require(item.get("section", "findings") in ("findings", "career", "trajectory", "team",
+                        "methods", "funding", "positions") and grouping_key(item)
+                        and ("question_key" not in item or "follow_up" in item)
+                        and ("takeaway" not in item or plain(item["takeaway"])),
+                        path, "check finding section, takeaway or question_key")
                 kind = item.get("kind", "observation")
                 require(kind in ("observation", "inference", "conflict") and
                         (kind != "conflict" or len(set(keys)) > 1) and
@@ -152,7 +175,7 @@ def resolve(review, lab_id, as_of, sources, curated):
                 result[group].append(finding)
     for number, item in enumerate(review.get("questions", []), 1):
         path = f"questions item {number}"
-        require(isinstance(item, dict) and not set(item) - {"question", "reason", "next_step"}
+        require(isinstance(item, dict) and not set(item) - {"question", "reason", "next_step", "question_key"} and grouping_key(item)
                 and all(plain(item.get(k)) for k in ("question", "reason"))
                 and ("next_step" not in item or plain(item["next_step"])), path,
                 "record a question, reason and optional next_step")
@@ -160,7 +183,7 @@ def resolve(review, lab_id, as_of, sources, curated):
     return result
 
 
-def integrate(profile, positions, resolved, language):
+def integrate(profile, positions, resolved, language, *, layout=3):
     """Render a single conservative projection shared by the report and the index."""
     zh = language == "zh"
     profile["report_language"] = language
@@ -170,6 +193,11 @@ def integrate(profile, positions, resolved, language):
     if resolved["stale"]:
         profile["limitations"].append("部分复核所依据的证据已变化，旧判断未计入本次结论。" if zh else
                                       "Some reviews require rechecking. Superseded claims were omitted.")
+    if layout == 3:
+        profile["reading_layout"] = 3
+        _reading_views(profile, positions, resolved, zh)
+        return
+    # Replay the original projection only for archived reports.
     prompts = [f["follow_up"] for f in resolved["findings"] if f.get("follow_up")]
     prompts += [" — ".join(q[k] for k in ("question", "reason", "next_step") if k in q) for q in resolved["questions"]]
     profile["follow_up_questions"] = list(dict.fromkeys(prompts + profile["follow_up_questions"]))
@@ -224,3 +252,131 @@ def describe(row, zh):
     if row.get("limitations"):
         values.append(("局限 · " if zh else "Limit · ") + row["limitations"])
     return " — ".join(values)
+
+
+def _questions(findings, questions, defaults):
+    """Only combine paraphrases the reviewer explicitly tied to the same decision."""
+    groups = {}
+    candidates = questions + [{"question": f["follow_up"], "question_key": f.get("question_key")}
+                              for f in findings if f.get("follow_up")]
+    for row in candidates:
+        question = row["question"]
+        key = row.get("question_key")
+        identity = ("key", key) if key else ("text", " ".join(question.casefold().split()).rstrip("?？.。"))
+        parts = groups.setdefault(identity, [question])
+        for field in ("reason", "next_step"):
+            if row.get(field) and row[field] not in parts:
+                parts.append(row[field])
+    # Don't append generic prompts to a reviewed set. Preserve all distinct reviewed questions.
+    return [" — ".join(parts) for parts in groups.values()] or list(dict.fromkeys(defaults))
+
+
+def _reading_views(profile, positions, resolved, zh):
+    """Project terse navigation and a fuller first read from the same dated observations."""
+    brief = profile["brief"] = []
+    index = profile["index_brief"] = []
+    findings = resolved["findings"]
+    profile["follow_up_questions"] = _questions(findings, resolved["questions"], profile["follow_up_questions"])
+
+    def add(label, text, section, refs=(), short=None):
+        row = {"label": label, "text": text, "section": section, "evidence_refs": list(dict.fromkeys(refs))}
+        brief.append(row)
+        if short:
+            index.append(dict(row, text=short))
+
+    if resolved["stale"]:
+        msg = "部分依据已变化，旧结论暂停采用。" if zh else "Changed evidence. Earlier conclusions withheld."
+        add("待复核" if zh else "Review pending", msg, "coverage", short=msg)
+    held = [n for n in profile.get("publication_notices", []) if n["kind"] != "corrected"]
+    if held:
+        msg = (f"{len(held)} 项作品因更正待核或撤回未计入。" if zh else
+               f"{len(held)} work(s) withheld pending correction or following withdrawal.")
+        add("出版公告" if zh else "Publication notice", msg, "coverage", short=msg)
+    conflicts = [f for f in findings if f["kind"] == "conflict"]
+    if conflicts:
+        msg = (f"{len(conflicts)} 项分歧尚待核实，详见相关专题。" if zh else
+               f"{len(conflicts)} unresolved conflicts. Check the cited evidence.")
+        add("来源冲突" if zh else "Sources disagree", msg, conflicts[0].get("section", "findings"),
+            [r for f in conflicts for r in f["evidence_refs"]], short=msg)
+
+    themes = [t for t in profile["research_themes"] if t.get("theme") and "pending review" not in t["theme"].casefold()]
+    if themes:
+        topic = themes[0]
+        label = "研究主线" if zh else "Research focus"
+        if profile.get("theme_source") == "automatic":
+            label = "候选主题，待复核" if zh else "Suggested theme, unreviewed"
+        text = topic["theme"]
+        if topic.get("description") and topic["description"] != text and len(topic["description"]) <= (100 if zh else 210):
+            text += " · " + topic["description"]
+        add(label, text, "themes", topic["evidence_refs"], topic["theme"])
+    elif profile.get("research_refs") and len(profile["research_summary"]) <= (100 if zh else 210):
+        text = profile["research_summary"]
+        add("网站自述" if zh else "Website description", text, "themes", profile["research_refs"], text)
+
+    n = profile["confirmed_publication_count"]
+    scope = profile["publication_coverage"]
+    coverage = (("已查完指定范围" if zh else "Specified scope checked") if scope == "complete"
+                else ("检索覆盖不完整" if zh else "Incomplete coverage"))
+    works = (f"已核实 {n} 项" if zh else f"{n} verified works") if n else (
+        "暂无核实成果" if zh else "No verified works")
+    if profile["likely_publication_count"]:
+        works += (f'，另有 {profile["likely_publication_count"]} 项待核' if zh else
+                  f', {profile["likely_publication_count"]} possible')
+    detail = works + " · " + coverage
+    roles = profile["publication_trajectory"].get("contribution_counts", {})
+    counts = [f"{label} {roles[key]}" for key, label in (
+        ("led", "主导" if zh else "Led"), ("co_led", "共同主导" if zh else "Co-led"),
+        ("collaboration", "参与合作" if zh else "Collaboration"), ("unknown", "角色待核" if zh else "Role unclear"))
+              if roles.get(key)]
+    if counts and not profile["likely_publication_count"]:
+        detail += " · " + " / ".join(counts)
+    add("成果归属" if zh else "Works", detail, "trajectory", short=works + " · " + coverage)
+
+    highlighted = [f for f in findings if f["kind"] != "conflict" and f.get("highlight", True)]
+    highlighted.sort(key=lambda f: (not f.get("highlight"), not f.get("takeaway")))
+    for row in highlighted[:2]:
+        section = row.get("section", "findings")
+        text = row.get("takeaway") or row["finding"]
+        if row.get("limitations"):
+            text += (" · 限制　" if zh else " · Limit — ") + row["limitations"]
+        if len(text) > (125 if zh else 270):
+            text = "详见专题中的证据与适用范围。" if zh else "See the supporting evidence and limits in the topic."
+        add(row["title"], text, section, row["evidence_refs"])
+
+    signals = positions["signals"]
+    labels = {
+        "closed": ("已关闭", "Closed"), "filled": ("已招满", "Filled"), "expired": ("已截止", "Expired"),
+        "accepting": ("接受申请", "Accepting applications"), "rolling": ("滚动审阅", "Rolling review"),
+        "conditional": ("有条件招募", "Conditional"), "invitation": ("一般邀请", "General invitation"),
+        "unknown": ("状态待核", "Status unverified"),
+    }
+    statuses = []
+    for signal in signals:
+        status = signal.get("application_status", "unknown")
+        caption = labels.get(status, labels["unknown"])[0 if zh else 1]
+        if status in {"accepting", "rolling", "conditional", "unknown", "invitation"}:
+            remaining = signal.get("remaining_count")
+            if remaining is None:
+                caption += ("，余缺未核实" if zh else ", availability unverified")
+            else:
+                caption += (f"，剩余 {remaining} 人" if zh else f", {remaining} remaining")
+        if len(signals) > 1:
+            title = signal.get("details_zh" if zh else "details", "").split(" · ", 1)[0]
+            if title:
+                caption = title + " · " + caption
+        statuses.append(caption)
+    summary = (" / ".join(statuses) if statuses else ("未查到明确公告" if zh else "No explicit notice verified"))
+    if len(signals) > 1:
+        summary = ("多个岗位 · " if zh else "Multiple postings · ") + summary
+    detail = profile["position_summary"]
+    if len(detail) > (135 if zh else 280):
+        detail = summary
+    add("招聘" if zh else "Positions", detail, "positions",
+        [r for s in signals for r in s["evidence_refs"]], summary)
+    fund = profile["funding_summary"]
+    text = fund.get("summary_zh" if zh else "summary") or fund["summary"]
+    short = ("已核实在研项目，岗位预算待核" if zh else "Active awards verified, hiring budget unknown") if fund["active_grants"] else (
+        "在研项目未核实" if zh else "Current awards unverified")
+    if fund["search_coverage"] != "complete":
+        short += ("，覆盖不完整" if zh else ", incomplete coverage")
+    add("经费" if zh else "Funding", text, "funding", fund.get("evidence_refs", []), short)

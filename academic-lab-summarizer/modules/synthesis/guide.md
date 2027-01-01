@@ -60,6 +60,8 @@ Treat legacy signals as triage only. Read the complete announcement. Use [notice
 
 ## Release checks
 
-Review all six assessment dimensions, especially unavailable evidence. Explain at least two concrete limitations and include practical follow-up questions. Assess coverage without ranking groups or applicants.
+Use the index to identify the group, date and major uncertainties. The opening brief can add roles, counts, conditions and evidence. Check both against the original record. A shorter view must keep the same status and scope. Put the full explanation in one relevant topic and check the return path from its source. Keep provenance, detailed coverage and working records separate from the opening.
+
+Review the assessment dimensions and explain limitations that change interpretation. For quantitative results verify the version, figure or page, population, comparator, units, absolute or relative change and relevant uncertainty. Preserve caveats beside the finding. Avoid generic follow-ups when a reviewed question already states what remains unresolved. Assess coverage without ranking groups or applicants.
 
 The full workflow generates and checks the synthesis audit automatically. For editorial notes on an already validated report, preserve the generated theme block and run `python3 "$cli" "$out" --finalize-only`. This mode rechecks existing artifacts. Changed evidence, scope, themes or attribution require a full build. After review use `--export-reader`. Inspect the isolated reader ZIP and privately return the requested reading files with limitations. Do not distribute the workspace index or raw package.

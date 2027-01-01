@@ -186,7 +186,9 @@ def md_to_html(text: str, render_ref=None) -> str:
     return "\n".join(out)
 
 
-def styles() -> str:
+def styles(layout=None) -> str:
+    if layout == 3:
+        return READING_STYLES
     return """
 :root {
   color-scheme: light;
@@ -779,6 +781,130 @@ main a, header a { text-underline-offset: .18em; text-decoration: underline; }
 """.strip() + "\n"
 
 
+READING_STYLES = """
+:root {
+  --ink: #182d39; --soft: #526775; --accent: #006657; --rule: #d6e1e1;
+  --wash: #eef6f3; --target: #fff4d6;
+  font: 106.25%/1.65 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--ink); background: white;
+}
+:root:lang(zh) { line-height: 1.8; }
+* { box-sizing: border-box; }
+body { margin: auto; max-width: 69rem; padding: 0 2rem; overflow-wrap: anywhere; }
+body :where(p, h1, h2, h3, dl, dd, ul, ol) { margin: 0; }
+ul, ol { padding-inline-start: 1.4rem; }
+li { padding: .2rem 0; }
+li::marker { color: var(--accent); }
+a { color: var(--accent); text-underline-offset: .21em; text-decoration-thickness: .06em; }
+a:hover { text-decoration-thickness: .14em; color: #004439; }
+:focus-visible { outline: 3px solid #145dbe; outline-offset: 3px; border-radius: 2px; }
+[id], :focus { scroll-margin-block: 1rem; }
+h1, h2, h3 { text-wrap: balance; line-height: 1.35; }
+h1 { font: bold clamp(1.85rem, 5vw, 2.6rem)/1.23 Georgia, "Songti SC", serif; margin: .4rem 0; }
+h2 { font-size: 1.38rem; margin-bottom: .75rem; }
+h3 { font-size: 1.07rem; }
+header { margin: 2rem 0 1.5rem; padding: 1rem 0 1.3rem;
+  border-block: 4px solid var(--accent); border-bottom: 1px solid var(--rule); }
+.kicker, .meta, .links, .backlinks, .muted, nav, .source, .pub-authors { font-size: .88rem; color: var(--soft); }
+.kicker, dt { font-weight: 650; color: var(--accent); }
+.kicker { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .25rem 1rem; }
+.kicker span { font-variant-numeric: tabular-nums; color: var(--soft); font-weight: 500; }
+.skip { position: absolute; left: -100rem; }
+.skip:focus { position: fixed; left: 1rem; top: 1rem; padding: .5rem; background: white; z-index: 3; }
+.layout { display: grid; grid-template-columns: 13rem minmax(0, 46rem); gap: 3rem; align-items: start; }
+#contents { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow: auto;
+  padding: .35rem .5rem; border-left: 1px solid var(--rule); }
+nav a { display: block; text-decoration: none; padding: .32rem .55rem; }
+nav a:hover, nav a:focus { background: var(--wash); text-decoration: underline; }
+nav strong { display: block; padding: 0 .55rem .5rem; }
+.shortcuts { display: none; }
+section { margin-bottom: 2rem; border-top: 1px solid var(--rule); padding: 1.1rem 0 0; }
+section:target h2, #report:target > section:first-child h2 { color: var(--accent); }
+#brief { background: var(--wash); padding: 1.15rem 1.4rem; border-top: none; }
+#brief h2 { margin-bottom: .3rem; }
+dl > div { display: grid; grid-template-columns: minmax(7.5rem, 24%) 1fr; gap: 1rem;
+  padding: .55rem 0; border-bottom: 1px solid var(--rule); }
+dl > div:last-child { border: 0; }
+.entry + .entry, .source + .source { border-top: 1px solid var(--rule); margin-top: .8rem; padding-top: .8rem; }
+.entry > p, .notes p { margin-top: .35rem; }
+.entry .meta, .links { margin: .25rem 0; }
+.ref, .backlinks a, .links a { display: inline-block; max-width: 100%; padding-inline: .15rem; margin-right: .24rem; }
+.ref { font-size: .82rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ref:target, .source:target, .work:target { background: var(--target); outline: 2px solid #927330; }
+.source { padding: .55rem; }
+.source p { color: var(--ink); }
+.source strong { color: var(--accent); margin-right: .6rem; }
+.paper { margin-block: 1rem 1.5rem; border-top: 2px solid var(--accent); padding-top: .85rem; }
+.paper h3 { font-size: 1.15rem; }
+.paper dl { font-size: .94rem; margin-top: .45rem; }
+.paper dt { font-size: .9em; color: var(--soft); }
+.paper dl > div { padding-block: .3rem; }
+.provenance { font-size: .84rem; color: var(--soft); margin: .4rem 0; }
+#assessment .entry { font-size: .91rem; padding-block: .35rem; margin: 0; }
+#assessment .links { display: inline; margin-left: .5rem; }
+.group { font-size: 1rem; margin: 1.3rem 0 .55rem; }
+.unresolved, #limitations { border-color: #c49749; }
+.unresolved h3, #limitations h2 { color: #775318; }
+.work { padding-block: .45rem; }
+.work + .work { border-top: 1px solid var(--rule); }
+.notes :is(h1, h2, h3) { margin-block: 1rem .45rem; font-size: 1.08rem; }
+.table-scroll { overflow: auto; }
+table { border-collapse: collapse; font-size: .9rem; width: 100%; min-width: 32rem; }
+td, th { border: 1px solid var(--rule); text-align: left; vertical-align: top; padding: .45rem; }
+summary { cursor: pointer; font-weight: 650; padding-block: .6rem; }
+@media screen and (max-width: 55rem) {
+  body { max-width: 48rem; padding-inline: 1.15rem; }
+  .layout { display: block; }
+  .shortcuts { display: flex; justify-content: space-around; position: sticky; top: 0; z-index: 2;
+    background: white; border-bottom: 1px solid var(--rule); padding: .25rem 0; font-size: .82rem; }
+  .shortcuts a { padding: .55rem .25rem; }
+  [id], :focus { scroll-margin-top: 4rem; }
+  #contents { display: none; }
+  #contents:target { display: grid; position: static; grid-template-columns: 1fr 1fr;
+    max-height: none; margin-bottom: 1rem; padding: .5rem 0; border: 0; }
+  #contents strong { grid-column: 1 / -1; }
+  #contents a { padding: .6rem .4rem; }
+  header { margin: .5rem 0 1rem; padding-top: .7rem; border-top: 0; }
+}
+@media screen and (max-width: 640px) {
+  body { padding-inline: .95rem; }
+  h2 { font-size: 1.22rem; }
+  #brief { padding: .8rem; }
+  dl > div { display: block; }
+  dt { font-size: .9rem; }
+  .paper dt { margin-bottom: .15rem; }
+  .source { padding-inline: .15rem; }
+}
+@media screen and (max-width: 290px) {
+  .shortcuts a { padding-inline: 0; }
+  .shortcuts a:nth-child(n+3) { display: none; }
+  #contents:target { grid-template-columns: 1fr; }
+  body { padding-inline: .55rem; }
+  h1 { font-size: 1.45rem; }
+}
+@media print {
+  @page { margin: 14mm; }
+  :root { font-size: 10.5pt; --soft: #333; --accent: #163d37; }
+  body, .layout { display: block; max-width: none; }
+  body { padding: 0 5mm; }
+  header { margin-top: 0; }
+  nav, #contents, .skip, .backlinks, .private { display: none; }
+  #brief { padding: .6rem; }
+  #brief a { color: inherit; text-decoration: none; }
+  h1, h2, h3, dt, summary { break-after: avoid; }
+  .section-start, .entry, .work, .source, .paper, dl > div, li, tr { break-inside: avoid; }
+  .table-scroll { overflow: visible; }
+  table { min-width: 0; table-layout: fixed; }
+  details::details-content { content-visibility: visible; }
+  .ref:target, .source:target, .work:target { outline: none; background: none; }
+  .work a::after { content: " (" attr(href) ")"; font-size: 8pt; }
+  .source .links a { font-size: 0; }
+  .source .links a::after { content: attr(href); font-size: 8pt; }
+  p { orphans: 3; widows: 3; }
+}
+""".strip() + "\n"
+
+
 def normalize_report_md(lab_summaries_dir: Path, profile: dict[str, Any]) -> str:
     report_md = read_text(lab_summaries_dir / "report.md")
     if report_md:
@@ -1363,12 +1489,334 @@ def _pi_last_name(pi_name: str) -> str:
     return parts[-1] if parts else ""
 
 
+def _external(label, url, *, work=None, resource=None):
+    if not safe_public_url(url):
+        return e(label)
+    attrs = f' data-work="{e(work)}"' if work is not None else ""
+    if resource is not None:
+        attrs += f' data-resource="{e(resource)}"'
+    return f'<a href="{e(url)}"{attrs} rel="noreferrer">{e(label)}</a>'
+
+
+def _directory(works, current, shared, tr, zh):
+    """One canonical, machine-checkable destination per work and resource."""
+    groups = [
+        tr("Current group · confirmed or likely", "现团队成果 · 已确认或可能匹配"),
+        tr("Other work excluded from current totals", "其他成果 · 未计入现团队统计"),
+        tr("Unresolved matches excluded from totals", "归属待核实，未计入统计"),
+    ]
+    rows = [[], [], []]
+    for cid, work in works.items():
+        if work.get("match_tier") == "rejected":
+            continue
+        group = 2 if work.get("match_tier") == "ambiguous" else 0 if cid in current else 1
+        label, url = shared["work_link"](work, zh)
+        title = _external(label, url, work=cid)
+        resources = [_external(name, destination, work=cid, resource=i)
+                     for i, (name, destination) in enumerate(shared["resource_links"](work, zh))]
+        meta = [work.get("year"), work.get("venue") or work.get("journal")]
+        if work.get("preprint_date"):
+            meta.append(tr("Preprint", "预印本") + " " + str(work["preprint_date"]))
+        meta.append({"peer_reviewed": tr("Peer reviewed", "同行评议论文"),
+                     "preprint": tr("Preprint", "预印本")}.get(work.get("publication_type")))
+        if group == 0:
+            meta.append(tr("Confirmed", "归属已确认") if work.get("match_tier") == "confirmed"
+                        else tr("Likely", "可能属于本组"))
+        if work.get("source_validation_status") == "mismatch":
+            meta.append(tr("Source mismatch", "来源与论文不符"))
+        detail = " · ".join(e(value) for value in meta if value)
+        links = f'<div class="links">{" · ".join(resources)}</div>' if resources else ""
+        rows[group].append(f'<li class="work" id="work-{e(cid)}" tabindex="-1">{title}'
+                           f'<div class="meta">{detail}</div>{links}</li>')
+    return "".join(f'<div class="{"unresolved" if i == 2 else "catalogue"}">'
+                   f'<h3 class="group">{groups[i]} ({len(group)})</h3><ol>{"".join(group)}</ol></div>'
+                   for i, group in enumerate(rows) if group)
+
+
+def _reading_html(profile, positions, assessment, sites, evidence, works, current, notes, *, private=None):
+    """Render the shared evidence rows once. Only trailing editorial prose comes from Markdown."""
+    shared = runpy.run_path(str(Path(__file__).with_name("dossier_sections.py")))
+    pub_rows = runpy.run_path(str(Path(__file__).with_name("publication_reading.py")))["publication_rows"]
+    zh = profile.get("report_language") == "zh"
+
+    def tr(en, cn):
+        return cn if zh else en
+
+    def status(value):
+        labels = {"high": "高", "medium": "中", "low": "低", "assessed": "已评估", "partial": "部分核实",
+                  "unavailable": "未获取", "unknown": "未核实", "complete": "完整", "unverified": "未核实",
+                  "peer_reviewed": "同行评议论文", "preprint": "预印本", "likely": "可能属于本组",
+                  "confirmed": "归属已确认", "pass": "通过", "fail": "未通过"}
+        return e(labels.get(value) if zh and value in labels else str(value or "").replace("_", " "))
+
+    sections = shared["sections"](profile, positions.get("signals", []))
+    # Use human-readable section names for every return link, including repeated citations.
+    labels = {"brief": tr("At a glance", "要点"), "themes": tr("Research", "研究方向"),
+              "publications": tr("Selected papers", "代表作"), "all-publications": tr("Publication record", "论文目录"),
+              "assessment": tr("Evidence assessment", "证据评估"), "limitations": tr("Limitations", "局限"),
+              "notes": tr("Editorial notes", "编辑附注"), "evidence-sources": tr("Sources", "证据来源"),
+              "audits": tr("Audits and files", "校验与文件")}
+    for key, (title, _, _) in sections.items():
+        labels[key] = shared["localize"]("## " + title)[3:] if zh else title
+    source_rows = {f'site:{s["evidence_id"]}': s for s in sites}
+    sources = {ref: row.get("source_url") for ref, row in source_rows.items()}
+    for record in evidence:
+        cid = record["candidate_id"]
+        if works.get(cid, {}).get("match_tier") == "rejected":
+            continue
+        row = source_rows.setdefault(f"pub:{cid}", {"descriptions": [], "urls": []})
+        if record.get("description"):
+            row["descriptions"].append(record["description"])
+        if record.get("source_url"):
+            row["urls"].append(record["source_url"])
+    for cid, work in works.items():
+        if work.get("match_tier") != "rejected":
+            source_rows.setdefault(f"pub:{cid}", {"descriptions": [], "urls": []})
+            sources[f"pub:{cid}"] = work.get("source_url")
+
+    origins = {}
+    def cite(key, ref):
+        if ref not in source_rows:
+            return e(f"[{ref}]")
+        prefix, number = ref.split(":")
+        name = tr("Site", "网页") if prefix == "site" else tr("Paper", "论文")
+        visits = origins.setdefault(ref, [])
+        anchor = f'cite-{prefix}-{number}-{len(visits) + 1}'
+        visits.append((anchor, key))
+        return (f'<a class="ref" id="{e(anchor)}" href="#evidence-{e(prefix)}-{e(number)}" '
+                f'aria-label="{name} {e(number)}">[{name} {e(number)}]</a>')
+
+    def references(key, refs, urls=()):
+        refs = list(dict.fromkeys(refs))
+        links = [cite(key, ref) for ref in refs]
+        shown = {sources.get(r) for r in refs}
+        for url in dict.fromkeys(urls):
+            if url not in shown and safe_public_url(url):
+                links.append(_external(shared["url_label"](url), url))
+        return f'<div class="links">{" ".join(links)}</div>' if links else ""
+
+    blocks = {}
+    def add(key, content, css="", *, first_item=""):
+        if first_item or content:
+            heading = f'<h2>{e(labels[key])}</h2>'
+            if first_item:
+                # Older print engines may ignore break-after on a heading before a large block.
+                heading = f'<div class="section-start">{heading}{first_item}</div>'
+            blocks[key] = (f'<section id="{key}" tabindex="-1" class="{css}">'
+                           f'{heading}{content}</section>')
+
+    def section(key):
+        if key not in sections or key in blocks:
+            return
+        _, rows, empty = sections[key]
+        if key == "questions" and rows:
+            add(key, "<ol>" + "".join(f"<li>{inline_html(label)}</li>" for label, *_ in rows) + "</ol>")
+            return
+        items = []
+        for label, details, refs, urls in rows:
+            text = f'<p>{inline_html(details)}</p>' if details else ""
+            items.append(f'<div class="entry"><strong>{inline_html(str(label))}</strong>{text}'
+                         f'{references(key, refs, urls)}</div>')
+        if not items and empty and key != "findings":
+            items.append(f'<p class="muted">{e(empty)}</p>')
+        add(key, "".join(items))
+
+    for key in [*profile.get("section_order", []), "findings"]:
+        section(key)
+
+    research = []
+    summary = profile.get("research_summary")
+    if summary and not any(row["text"] == summary for row in profile.get("brief", [])):
+        research.append(f'<div class="entry"><strong>{tr("Website excerpt", "网站摘录")}</strong>'
+                        f'<p>{inline_html(summary)}</p>{references("themes", profile.get("research_refs", []))}</div>')
+    for theme in profile.get("research_themes", []):
+        if not theme.get("evidence_refs") or "pending review" in theme["theme"].casefold():
+            continue
+        confidence = status(theme.get("confidence", "unknown"))
+        body = inline_html(theme.get("description", ""))
+        research.append(f'<div class="entry"><h3>{e(theme["theme"])}</h3>'
+                        f'<p class="meta">{tr("Confidence", "可信度")} · {confidence}</p>'
+                        f'{f"<p>{body}</p>" if body else ""}{references("themes", theme["evidence_refs"])}</div>')
+    add("themes", "".join(research))
+    papers = []
+    for paper in profile.get("important_publications", []):
+        cid = paper["candidate_id"]
+        work = works.get(cid) or {}
+        meta = " · ".join(status(x) for x in (paper.get("year"), paper.get("venue"),
+                           paper.get("publication_type"), paper.get("match_tier")) if x)
+        authors = work.get("authors") or paper.get("authors") or []
+        byline = ", ".join(f'<strong class="pi-author">{e(author)}</strong>'
+                           if author.casefold() == profile.get("pi_name", "").casefold() else e(author)
+                           for author in authors)
+        if len(authors) > 6:
+            byline = f'<details open><summary>{tr("Authors", "作者")} ({len(authors)})</summary>{byline}</details>'
+        fields, context = [], []
+        for label, value in pub_rows(paper, tr("en", "zh"), compact=True):
+            if label in {"DOI", "Preprint", "预印本", "PI authorship", "PI 署名",
+                         "Research theme", "研究主题", "Research stage", "研究阶段"}:
+                context.append(f'<strong>{e(label)}</strong> {inline_html(str(value))}')
+            else:
+                fields.append(f'<div><dt>{e(label)}</dt><dd>{inline_html(str(value))}</dd></div>')
+        provenance = f'<p class="provenance">{" · ".join(context)}</p>' if context else ""
+        links = references("publications", paper.get("evidence_refs", []),
+                           [(paper.get("summary_source") or {}).get("source_url")])
+        directory = (f'<a href="#work-{e(cid)}">{tr("Record and resources", "题录与资源")}</a>'
+                     if cid in current else "")
+        name, target = shared["work_link"](work, zh)
+        title = _external(name, target, work=cid, resource="title") if work else e(paper["title"])
+        papers.append(f'<div class="paper"><h3 id="paper-{e(cid)}">{title}</h3>'
+                      f'<p class="meta">{meta}</p><div class="pub-authors">{byline}</div>'
+                      f'<dl>{"".join(fields)}</dl>{provenance}{links}<div class="links">{directory}</div></div>')
+    if not papers:
+        papers.append(f'<p class="muted">{tr("No representative works selected.", "本次未选取代表作。")}</p>')
+    add("publications", "".join(papers[1:]), first_item=papers[0])
+    directory = _directory(works, current, shared, tr, zh)
+    if not current:
+        empty = (tr("No attributable records in the checked scope.", "在列明范围内未找到可归属本组的论文。")
+                 if profile.get("publication_coverage") == "complete" else
+                 tr("Coverage incomplete. Group output remains unknown.", "检索范围不完整，本组成果待核实。"))
+        directory = f'<p class="muted">{empty}</p>' + directory
+    add("all-publications", directory)
+
+    for key in ("positions", "funding", "career", "trajectory", "team", "methods", "questions", "coverage"):
+        section(key)
+    entries = []
+    for dim in assessment.get("dimensions", []):
+        label, assessment_status = shared["assessment_label"](dim, zh)
+        entries.append(f'<div class="entry"><strong>{e(label)}</strong> · {e(assessment_status)}'
+                       f'{references("assessment", dim.get("evidence_refs", []))}</div>')
+    add("assessment", "".join(entries))
+    limits = list(profile.get("limitations", []))
+    if profile.get("selection_gap"):
+        limits.append(profile["selection_gap"])
+    if limits:
+        add("limitations", "<ul>" + "".join(f'<li>{inline_html(x)}</li>' for x in dict.fromkeys(limits)) + "</ul>")
+    if notes:
+        # Preserve the single document title and nest editorial headings under Notes.
+        notes = re.sub(r"^#{1,2} ", "### ", notes, flags=re.M)
+        add("notes", md_to_html(notes, lambda ref: cite("notes", ref)), "notes")
+
+    brief = []
+    for item in profile.get("brief", []):
+        label, target = e(item["label"]), item.get("section")
+        if target in blocks:
+            label = f'<a href="#{e(target)}">{label}</a>'
+        links = references("brief", item.get("evidence_refs", []))
+        brief.append(f'<div><dt>{label}</dt><dd>{inline_html(item["text"])}{links}</dd></div>')
+    add("brief", "<dl>" + "".join(brief) + "</dl>")
+    first = blocks.pop("brief")
+
+    evidence_items = []
+    for ref, row in source_rows.items():
+        kind, number = ref.split(":")
+        if kind == "site":
+            name = tr("Site", "网页")
+            description = row.get("snippet")
+            urls = [row.get("source_url")]
+            detail = ""
+        else:
+            if ref not in origins and not row["descriptions"] and not row["urls"]:
+                continue
+            name = tr("Paper", "论文")
+            work = works.get(int(number)) or {}
+            description = " · ".join(dict.fromkeys(row["descriptions"]))
+            urls = [sources.get(ref), *row["urls"]]
+            detail = e(work.get("title"))
+        links = " · ".join(_external(shared["url_label"](url), url) for url in dict.fromkeys(urls)
+                           if safe_public_url(url))
+        visits = origins.get(ref, [])
+        returns = ""
+        if visits:
+            counts = {}
+            backlinks = []
+            for anchor, key in visits:
+                counts[key] = counts.get(key, 0) + 1
+                suffix = f" {counts[key]}" if counts[key] > 1 else ""
+                backlinks.append(f'<a href="#{e(anchor)}">{e(labels[key])}{suffix}</a>')
+            returns = f'<div class="backlinks">{tr("Return to", "返回")} {" · ".join(backlinks)}</div>'
+        evidence_items.append(f'<div class="source" id="evidence-{kind}-{e(number)}" tabindex="-1">'
+                              f'<strong>{name} {e(number)}</strong>{detail}<p>{e(description)}</p>'
+                              f'<div class="links">{links}</div>{returns}</div>')
+    add("evidence-sources", "".join(evidence_items) or f'<p>{tr("No sources recorded.", "未记录来源。")}</p>')
+
+    if private is not None:
+        audits, files = private
+        audit_rows = []
+        for label, audit in zip((tr("Site", "网站"), tr("Publications", "论文"), tr("Report", "报告")), audits):
+            warnings = "".join(f'<li>{e(w)}</li>' for w in audit.get("warnings", []))
+            audit_rows.append(f'<p><strong>{label}</strong> · {status(audit.get("status"))}</p><ul>{warnings}</ul>')
+        links = "".join(f'<li><a href="artifacts/{e(name)}">{e(name)}</a></li>'
+                        for name in sorted(files) if name.endswith((".json", ".jsonl")))
+        add("audits", f'{"".join(audit_rows)}<details><summary>{tr("Raw Artifacts", "原始记录")}</summary>'
+                      f'<ul>{links}</ul></details>', "private")
+
+    def nav(keys):
+        return "".join(f'<a href="#{key}">{e(labels[key])}</a>' for key in keys)
+    contents = tr("Contents", "目录")
+    lab = e(profile["lab_name"])
+    heading = tr("Lab report", "实验室报告")
+    date_line = f'{tr("As of", "核查日期")} {e(profile.get("as_of"))}'
+    metadata = " · ".join(e(s) for s in (profile.get("pi_name"), profile.get("pi_title"), profile.get("institution")) if s)
+    website = _external(tr("Lab website", "实验室主页"), profile.get("lab_url")) if safe_public_url(profile.get("lab_url")) else ""
+    css = '<link rel="stylesheet" href="assets/styles.css">' if private is not None else f'<style>{styles(3)}</style>'
+    return f"""<!doctype html>
+<html lang="{tr("en", "zh")}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>{lab} · {heading}</title>
+  {css}
+</head>
+<body>
+  <a class="skip" href="#brief">{tr("Skip to summary", "跳至要点")}</a>
+  <nav class="shortcuts" aria-label="{tr("Shortcuts", "快捷导航")}">
+    <a href="#contents">{contents}</a><a href="#brief">{tr("Brief", "要点")}</a>
+    <a href="#publications">{tr("Papers", "论文")}</a><a href="#evidence-sources">{tr("Sources", "来源")}</a>
+  </nav>
+  <header>
+    <div class="kicker">{heading}<span>{date_line}</span></div>
+    <h1>{lab}</h1>
+    <p>{tr("PI", "负责人")} · {metadata}</p>
+    {website}
+  </header>
+  <div class="layout">
+    <nav id="contents" tabindex="-1" aria-label="{contents}">
+      <strong>{contents}</strong>{nav(["brief", *blocks])}
+    </nav>
+    <main>{first}<div id="report" tabindex="-1">{"".join(blocks.values())}</div></main>
+  </div>
+</body>
+</html>
+"""
+
+
+
 def render_snapshot(lab_summaries_dir, report_md, profile, manifest, checked_artifacts, *, reader=False):
     """Render both views from the same checked evidence, without copying a private page."""
     site_ev_items = read_jsonl(lab_summaries_dir / "lab_site_evidence.jsonl")
-    site_ev_map: dict[int, dict[str, Any]] = {item.get("evidence_id", i): item for i, item in enumerate(site_ev_items)}
-
     pub_ev_items = read_jsonl(lab_summaries_dir / "publication_evidence.jsonl")
+    curated_data = read_json(lab_summaries_dir / "publications.curated.json", None)
+    if profile.get("reading_layout") == 3:
+        synthesis = runpy.run_path(str(Path(__file__).with_name("run_lab_profile_synthesis.py")))
+        positions = read_json(lab_summaries_dir / "position_signals.json", {})
+        assessment = read_json(lab_summaries_dir / "lab_summary_assessment.json", {})
+        themes = read_json(lab_summaries_dir / "research_theme_profile.json", {})
+        core = synthesis["build_report"](profile["lab_name"], profile["pi_name"], profile["institution"],
+                                         curated_data, themes, positions, assessment, profile, site_ev_items).rstrip()
+        if not report_md.startswith(core) or (report_md != core and report_md[len(core)] != "\n"):
+            raise ValueError("Markdown differs from the checked report. Rebuild before rendering.")
+        works = {row["candidate_id"]: row for row in _flatten_curated(curated_data)}
+        current = {cid for cid, row in works.items() if synthesis["_current_paper"](row)}
+        private = None
+        if not reader:
+            audits = [read_json(lab_summaries_dir / name, {}) for name in
+                      ("lab_site_audit.json", "publication_audit.json", "lab_summary_audit.json")]
+            private = audits, checked_artifacts
+        return _reading_html(profile, positions, assessment, site_ev_items, pub_ev_items, works, current,
+                             report_md[len(core):].strip(), private=private)
+
+    site_ev_map: dict[int, dict[str, Any]] = {item.get("evidence_id", i): item for i, item in enumerate(site_ev_items)}
     pub_ev_by_candidate: dict[int, list[dict[str, Any]]] = {}
     for item in pub_ev_items:
         cid = item.get("candidate_id")
@@ -1389,7 +1837,6 @@ def render_snapshot(lab_summaries_dir, report_md, profile, manifest, checked_art
         pub_ev_map[cid] = combined
 
     pi_name = profile.get("pi_name", manifest.get("pi_name", ""))
-    curated_data = read_json(lab_summaries_dir / "publications.curated.json", None)
     if curated_data:
         curated_pubs = _flatten_curated(curated_data)
         curated_map: dict[str, dict[str, Any]] = {}
@@ -1469,7 +1916,7 @@ def build(lab_summaries_dir: Path) -> Path:
     artifacts_dir.mkdir(parents=True)
     for name in checked_artifacts:
         shutil.copyfile(lab_summaries_dir / name, artifacts_dir / name)
-    write_text(assets_dir / "styles.css", styles())
+    write_text(assets_dir / "styles.css", styles(profile.get("reading_layout")))
     write_text(report_dir / "report.md", report_md)
 
     html_doc = render_snapshot(lab_summaries_dir, report_md, profile, manifest, checked_artifacts)
@@ -1511,6 +1958,8 @@ def build(lab_summaries_dir: Path) -> Path:
         "report_path": relpath(report_dir / "report.html", workspace),
         "markdown_path": relpath(report_dir / "report.md", workspace),
     }
+    if profile.get("reading_layout") == 3:
+        report_manifest.update(reading_layout=3, index_brief=profile["index_brief"])
     write_json(report_dir / "report_manifest.json", report_manifest)
 
     return report_dir

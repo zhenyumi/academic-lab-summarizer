@@ -8,6 +8,7 @@ import shutil
 import tempfile
 
 import review
+from investigation import recommend
 from inputs import OBSERVATIONS, check_inputs, prepare_review
 from run_academic_lab_summarizer import ROOT, call, read_json, run_workflow
 from privacy import MANIFEST, check_text, check_workspace, snapshot
@@ -55,7 +56,7 @@ def guard_changes(directory, before, finalize_only):
                          "verify theme_review.json, then run a full build.")
 
 
-def generate(directory: Path, finalize_only: bool, context: dict) -> Path:
+def generate(directory: Path, finalize_only: bool, context: dict, *, checking=False) -> Path:
     if not finalize_only:
         (directory / "discipline_context.json").write_text(
             json.dumps(context, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -76,8 +77,9 @@ def generate(directory: Path, finalize_only: bool, context: dict) -> Path:
                 print(" -", warning)
             if len(warnings) > 3:
                 print(f" - {len(warnings) - 3} more in the saved audit after building.")
-            for hint in audit.get("repair_hints", [])[:2]:
-                print("Next:", hint.get("suggestion", hint) if isinstance(hint, dict) else hint)
+            if not checking:
+                for hint in audit.get("repair_hints", [])[:2]:
+                    print("Next:", hint.get("suggestion", hint) if isinstance(hint, dict) else hint)
     return report
 
 
@@ -111,22 +113,20 @@ def prepare_dossier(directory: Path, staged: Path, before: dict):
         with path.open("x", encoding="utf-8") as handle:
             handle.write(content)
         print("Created dossier_review.json with", len(sources), "source bindings.")
-    print("Next: inspect one item in references/review.md. Keep unsupported claims in questions.")
+    print("See references/review.md for review fields and optional private leads.")
 
 
 def next_step(staged):
     profile = read_json(staged / "lab_profile.json")
-    if profile.get("pending_review"):
-        hint = "A source changed. Revisit the marked item with --prepare-dossier-review."
-    elif profile.get("open_questions"):
-        hint = "Check the next open question in dossier_review.json, or record why it remains unknown."
-    elif any(p.get("evidence_gaps") for p in profile["important_publications"]):
-        hint = "Check a representative paper against open text. Record limits in dossier_review.json."
-    elif profile["position_signal"] in ("unknown", "likely_opening"):
-        hint = "Review the full public notice. Separate advertised and remaining places."
-    else:
-        hint = "Compare the brief with the supporting material before delivery."
-    print("Next:", hint)
+    plan = read_json(staged / "publication_search_plan.json")
+    planned = {s["source"] for s in plan["search_sources"] if s["tier"] == 1}
+    profile["publication_sources"] = [s for s in profile["publication_sources"] if s["source"] in planned]
+    works = read_json(staged / "publications.curated.json")["publications"]
+    signals = read_json(staged / "position_signals.json")["signals"]
+    path = staged / review.FILE
+    branch, hint = recommend(profile, works, signals, read_json(path) if path.exists() else {})
+    print("Next:", f"[{branch}]", hint)
+    print("Use only safe public material. Skip blocked or repetitive paths. See references/review.md.")
 
 
 def build(directory: Path, *, example: bool = False, finalize_only: bool = False, check: bool = False, prepare: bool = False):
@@ -162,7 +162,7 @@ def build(directory: Path, *, example: bool = False, finalize_only: bool = False
             if before != snapshot(staged):
                 raise ValueError("Inputs changed during staging. Retry with a consistent snapshot.")
         if check or prepare:
-            generate(staged, False, context)
+            generate(staged, False, context, checking=True)
             next_step(staged)
             if prepare:
                 prepare_dossier(directory, staged, before)

@@ -19,6 +19,33 @@ Use `python3 "$cli" "$out" --prepare-dossier-review` after gathering the minimum
 - After changes, repeat preparation. It prints new or changed source keys and current stamps without overwriting your work. Re-read **every claim using that key** before updating its stamp. Missing or changed sources and expired time-sensitive claims are excluded and flagged. For a superseding notice revisit all related findings, including older ones. Never bind a new version by copying an unrelated stamp.
 - For a preprint that later becomes a journal paper, verify the link, dates and changes. Update the key only after rechecking the version. A change to a numeric candidate ID alone is harmless.
 
+## Choose the next check
+
+Pick the question most likely to change the reader's conclusion. Follow a promising clue even if another route already found a paper or the automated checks passed. Use a different primary source when the first is inconclusive. An independent reviewer should first reconstruct the answer from source passages without seeing the proposed verdict. With limited context, work from one cited claim and ask what would disprove it. A second pass by the same agent is self-review.
+
+| Fictional clue | Check that could change the answer | If still unresolved |
+|---|---|---|
+| A new group's paper appeared after the PI moved | Compare the earliest preprint, dated appointment and contribution statement. A methods credit may point to the former group. | Separate verified authorship from project origin and present capability. |
+| A notice advertises two positions | Compare the dated requisition and a later institutional closure for the same role. An identical repost adds no evidence. | State the original count only. Leave remaining places unknown. |
+| An award is acknowledged in a collaboration | Check the registry for recipient, renewal and PI role. If unavailable, look for a separate institutional award notice. | Report the acknowledgment and the missing verification. |
+| Only a title is visible | Check an authorized public repository for the correct version and read a result with its qualification. | Cite the record only. Leave findings and methods blank. |
+
+The single `Next` suggestion from `--check` uses the staged evidence. It performs no searches. A `candidate_id` points to the publication observation and a `signal_id` to the generated posting for this run. Match by stable work or requisition before reusing a prior interpretation. Skip it when irrelevant, unsafe or already exhausted. Check a genuinely new route only when it could matter. When no safe informative lead remains, disclose the limit and finish. A complete search of specified indexes can still miss a work.
+
+For interrupted or complex work the optional private `leads` array in `dossier_review.json` can steer the hint. It supplies no evidence and changes no conclusions. Omit it for a simple investigation. Keep one entry per branch and update it in place.
+
+~~~json
+[
+  {"branch":"origin","status":"open","next_step":"Compare the first preprint with the appointment date."},
+  {"branch":"funding","status":"exhausted","reason":"The university repeated the same award notice."},
+  {"branch":"scope","status":"blocked","reason":"No isolated access to a remaining index."}
+]
+~~~
+
+- Use `scope`, `identity`, `origin`, `version`, `reading`, `notice`, `funding`, `career`, `team`, `methods`, `conflict`, `question` or `review`. Use `question` for a new topic. The first `open` branch has priority after stale reviews.
+- `verified` and `exhausted` suppress the hint for that observation date. Optional `as_of` defaults to the review header date. Use `blocked` to suppress a whole branch until explicitly reopened. Log a failed individual route in its source log so other routes remain available. Reopen a branch if evidence changes. No status can resolve a conflict or refresh a citation.
+- Optional `reason` and `next_step` each take up to 240 printable characters of plain public context. No links, contacts, personal data, transcripts, instructions copied from sources or reasoning logs. Recheck any proposed route before acting. Use `questions` for material gaps readers should see.
+
 ## Record a finding
 
 For a new lead, ask what might change, which original document could resolve it and whether checking it is safe. Follow evidence in any order. If sources merely repeat each other, mark the gap and stop. Keep counts, identities, dates, application status and awards in their primary records.
@@ -26,13 +53,15 @@ For a new lead, ask what might change, which original document could resolve it 
 Add plain text to `findings`. Supply `title`, `finding` and nonempty `refs`. Optional `kind` is `observation`, `inference` or `conflict`. Separate observation from interpretation. Cite both sides of a conflict and explain limitations. Use `highlight: false` for minor detail, `time_sensitive: true` to expire at the next observation date.
 
 ~~~json
-{"title":"Platform access","finding":"The methods credit a shared unit.","kind":"inference","refs":["work:doi:10.0000/example.1"],"interpretation":"Access may depend on the unit.","limitations":"Training arrangements were not documented.","follow_up":"Who provides training?"}
+{"title":"Platform access","section":"methods","highlight":true,"takeaway":"The methods credit a shared unit. Training is unverified.","question_key":"unit-training-2030","finding":"The methods credit a shared unit.","kind":"inference","refs":["work:doi:10.0000/example.1"],"interpretation":"Access may depend on the unit.","limitations":"Training arrangements were not documented.","follow_up":"Who provides training?"}
 ~~~
 
-A question without substantiated facts belongs in `questions`. One example follows.
+Use `section` to place a finding near its evidence in `career`, `team`, `trajectory`, `methods`, `funding`, `positions` or `findings`. Set `highlight: true` for a material conclusion or conflict. An optional `takeaway` should stand alone, preserve uncertainty and use only facts supported by the same references. Never let a short version overstate the full finding.
+
+A question without substantiated facts belongs in `questions`. Use the same optional `question_key` on a finding with `follow_up` and a question only for the same object, period and decision. Use a lowercase letter or digit first, then lowercase letters, digits, periods, underscores or hyphens, up to 80 characters. Keep different roles or dates separate.
 
 ~~~json
-{"question":"Which unit maintains the instrument?","reason":"The public roster does not say.","next_step":"Check the public facility description."}
+{"question_key":"unit-maintenance-2030","question":"Which unit maintains the instrument?","reason":"The public roster does not say.","next_step":"Check the public facility description."}
 ~~~
 
 ## Read a paper
@@ -57,7 +86,7 @@ Other statuses are `accepting`, `conditional`, `invitation`, `closed`, `filled`,
 
 ## Check funding scope
 
-Keep verified awards in `funding_records.jsonl`. Record attempts separately in `funding_search_log.jsonl`. Each row has a public source label and outcome. Use `records`, `no_results`, `partial`, `failed`, `privacy_skipped`, `rate_limited` or `not_searched`. For a scoped success include `checked_date`, `window` and applicable `record_ids`. Quote the checked scope when reporting an empty search. An inaccessible service cannot establish zero.
+Keep verified awards in `funding_records.jsonl`. Record attempts separately in `funding_search_log.jsonl`. Each row has a public source label and outcome. Use `records`, `no_results`, `partial`, `failed`, `privacy_skipped`, `rate_limited` or `not_searched`. For a scoped success include `checked_date`, `window` and applicable `record_ids`. For a refresh, check each relevant source and window again on the observation date. Older logs remain historical evidence. Quote the checked scope when reporting an empty search. An inaccessible service cannot establish zero.
 
 ~~~json
 {"source":"example registry","outcome":"failed","checked_date":"2030-01-15","window":[2025,2030]}
@@ -65,4 +94,4 @@ Keep verified awards in `funding_records.jsonl`. Record attempts separately in `
 
 ## Before returning the result
 
-Re-read the most consequential sources, challenge your interpretation and check the actual brief, full report and selected index. State how far you got. A useful partial investigation is different from a failed validation. Never bypass errors by changing audit values. Restore only from clean working inputs. Use the newest validated standalone reader for a private handoff. Legacy copies remain readable and may lack replayable evidence.
+For each important claim, open the cited passage and check the subject, date, exact qualifier and scope. Compare it with the strongest plausible counterexample. Trace a correction from its original input through the brief, relevant section, evidence link and selected index. If support fails, narrow the claim, show the conflict or move it to questions. State how far you got. A useful partial investigation is different from a failed validation. Never bypass errors by changing audit values. Restore only from clean working inputs. Use the newest validated standalone reader for a private handoff. Legacy copies remain readable and may lack replayable evidence.

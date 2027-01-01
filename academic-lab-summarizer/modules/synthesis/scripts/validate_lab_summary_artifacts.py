@@ -285,7 +285,7 @@ def check_package_files(folder, metadata, errors):
     if (artifacts / "lab_profile.json").is_file():
         snapshot = load_json(artifacts / "lab_profile.json")
         if "brief" in snapshot:
-            for key in ("brief", "report_language"):
+            for key in ("brief", "report_language", "reading_layout", "index_brief"):
                 if metadata.get(key) != snapshot.get(key):
                     errors.append(f"Report metadata mismatch: {key}")
     if manifest.get("overall_status") != metadata.get("status") or metadata.get("status") not in ("completed", "partial"):
@@ -397,11 +397,16 @@ def _check_derived_data(data: dict, report: str, errors: list[str]) -> None:
     if inputs.get("as_of", observed) != observed:
         errors.append("lab_profile.json: as_of differs from input")
 
+    layout = profile.get("reading_layout", 2)
+    if type(layout) is not int or layout not in (2, 3):
+        errors.append("Unsupported reading layout. Preserve the original report and check its version.")
+        return
     expected_signals, expected_assessment, expected_profile = runner["derive_profile"](
         inputs, website, papers, evidence, topics, as_of=observed,
         discipline=data.get("discipline_context.json"), funding_records=data.get("funding_records.jsonl"),
         publication_audit=data.get("publication_audit.json", {}), plan=data.get("publication_search_plan.json", {}),
         review=data.get("dossier_review.json"), funding_search_log=data.get("funding_search_log.jsonl"),
+        reading_layout=layout,
     )
     for key in ("signals", "summary", "summary_zh", "as_of", "overall_position_signal", "postdoc_position_signal"):
         if signals.get(key) != expected_signals[key]:
@@ -451,7 +456,8 @@ def _check_derived_data(data: dict, report: str, errors: list[str]) -> None:
         errors.append("report.md: generated conclusions changed. Rebuild from reviewed inputs.")
 
     baseline = runner["markdown_themes"](expected_profile["research_themes"],
-                                         runner["evidence_urls"](website, papers))
+                                         runner["evidence_urls"](website, papers),
+                                         zh=layout == 3 and profile.get("report_language") == "zh", modern=layout == 3)
     actual = re.findall(r"^## (?:Research Themes|研究主题)[ \t]*\n(.*?)(?=^## |\Z)", report, re.M | re.S)
     if len(actual) != 1 or actual[0].strip() != baseline.strip():
         errors.append("report.md: Research Themes differs from research_theme_profile.json. Run a full build.")

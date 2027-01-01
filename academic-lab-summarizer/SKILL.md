@@ -20,7 +20,7 @@ Apply these rules on first contact with a tool, every query, redirect, retry, ha
 
 - Confirm the PI, institution and group from an official source. A name alone is insufficient. Pause on ambiguous identity and request only the public group URL. Scope the task to one group and observation date. No personal matching or rankings.
 - Check actual access separately for safe browsing, open material, script execution, persistence and independent review. Do not probe with user information. If browsing is unsafe, analyze only supplied, cleared public material and date the limits. Without the original scripts give a sourced, unvalidated draft. Without persistent storage do not claim future recovery. Without evidence state the gaps instead of generating a fictional investigation.
-- For a new or interrupted investigation read [inputs and recovery](references/input.md). Keep the lab ID stable. Reuse only that group's checked records. A reader ZIP alone cannot restore the workspace.
+- Choose [fresh, resume or refresh](references/input.md#fresh-resume-or-refresh). For independent work start from the public sources in a clean folder. For a refresh, preserve history and separate new checks from old results. A reader ZIP cannot restore the workspace.
 
 ~~~bash
 skill="<absolute path to academic-lab-summarizer>"
@@ -44,9 +44,9 @@ Start with the most consequential unanswered question. For a full dossier consid
 
 Choose [discipline guides](references/disciplines/index.md) from documented work. Guides are hints, never evidence. Use short excerpts without contact details. Copies of the same notice count as one source. Preserve conflicting evidence. Distinguish observations, interpretations and open questions. Do not infer mentorship from coauthorship or a vacancy from funding.
 
-**When unsure**, start with one official page and one claim. Follow the current module's example and the next diagnostic. Check negation, role and dates in context. If struggling on one item, narrow to one question and one cited passage. Leave unresolved items unknown. Never copy sample data into live work.
+**For a small context**, check one claim against one official passage. Follow the matching guide and the single `Next` hint from `--check`. Check identity, role, dates and negation. Save the observation or the gap. A hint is optional and cannot authorize a request. Never copy examples into live work.
 
-**When the material warrants it**, compare original versions, contributions, supporting figures and alternative explanations. Add a new investigation branch if it could change an important conclusion and a safe independent source is available. No fixed count of papers, searches or findings. Stop a branch on sufficient evidence, repetition, unavailable public material, safety limits or exhausted budget. Save only the next public question and reason for stopping. See [adaptive review](references/review.md).
+**For deeper work**, follow leads across modules in any order. Ask what would overturn a material claim. Trace the earliest version, contributor, figure, award or notice to its original. One paper can reveal new projects, earlier affiliations or collaborators. Explore beyond the hints whenever a safe source could change the answer. No quota. Stop a branch on sufficient evidence, repetition, unavailable material, privacy or budget limits. See [examples and optional progress](references/review.md#choose-the-next-check).
 
 ## Review, build and deliver
 

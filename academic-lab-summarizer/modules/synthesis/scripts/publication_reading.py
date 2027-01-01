@@ -106,13 +106,16 @@ _LABELS = {
 }
 
 
-def publication_rows(pub: dict, language: str = "en") -> list[tuple[str, str]]:
+def publication_rows(pub: dict, language: str = "en", *, compact=False) -> list[tuple[str, str]]:
     """Plain text for both renderers. Each renderer handles its own escaping and links."""
     zh = language.startswith("zh")
     rows = []
+    pending = []
 
     def add(en, cn, text):
-        if text:
+        if compact and en in ("Article type", "Research stage", "Group contribution", "PI authorship") and text == _VALUES["unknown"][zh]:
+            pending.append(cn if zh else en)
+        elif text:
             rows.append((cn if zh else en, text))
 
     def label(value):
@@ -133,6 +136,8 @@ def publication_rows(pub: dict, language: str = "en") -> list[tuple[str, str]]:
         authorship.append(label("corresponding"))
     add("PI authorship", "PI 署名", " · ".join(authorship))
     add("Preprint", "预印本", " · ".join(filter(None, [pub.get("preprint_date"), pub.get("preprint_doi")])))
+    if pub.get("preprint_date_status") == "conflict":
+        add("Preprint date", "预印本日期", "来源冲突，日期待核" if zh else "Conflicting dates, verification pending")
     add("DOI", "DOI", pub.get("doi"))
     add("Reason for selection", "入选理由", pub.get("selection_reason"))
     add("Research theme", "研究主题", pub.get("theme"))
@@ -143,7 +148,11 @@ def publication_rows(pub: dict, language: str = "en") -> list[tuple[str, str]]:
         add(*_LABELS[key], overview.get(key))
     if pub.get("evidence_gaps"):
         gaps = [_LABELS[k][zh] for k in pub["evidence_gaps"] if k in _LABELS]
-        add("Unverified details", "未核实内容", ("、" if zh else ", ").join(gaps))
+        if compact and pub.get("access_level") == "metadata_only":
+            gaps = ["研究内容（仅有题录）" if zh else "Study details (metadata only)"]
+        pending.extend(gaps)
     elif pub.get("repair_hint"):
         add("Follow-up", "待核实", pub["repair_hint"])
+    if pending:
+        add("Unverified details", "未核实内容", ("、" if zh else ", ").join(pending))
     return rows

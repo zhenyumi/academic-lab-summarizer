@@ -19,6 +19,7 @@ from run_academic_lab_summarizer import ROOT, read_json
 from validate_lab_summary_manifest import validate_manifest
 
 SYNTHESIS = ROOT / "modules/synthesis/scripts"
+FORMAT = runpy.run_path(str(SYNTHESIS / "dossier_sections.py"))
 BUILDER = runpy.run_path(str(SYNTHESIS / "build_lab_summary_html.py"))
 UNSAFE = re.compile(
     r"(?:^|[\s('\"<])(?:/(?:workspace|tmp|mnt|var|Users|home|root)/|[a-z]:[\\/]|~[/\\]|\.\.[/\\])"
@@ -47,7 +48,7 @@ def _select(directory: Path, history: bool, *, warn=True) -> list[tuple[Path, di
         metadata = read_json(path)
         if metadata.get("lab_id") != directory.name:
             continue
-        if metadata.get("schema_version", 1) not in (1, 2):
+        if metadata.get("schema_version", 1) not in (1, 2) or metadata.get("reading_layout", 2) not in (2, 3):
             raise ValueError("Unknown report version. Verify the saved report before export.")
         if metadata.get("schema_version", 1) == 1 and not metadata.get("created_at"):
             if history and warn:
@@ -85,12 +86,14 @@ def _sources(artifacts: Path, checked: dict) -> tuple[set[str], dict]:
                 collect(item, key)
         elif isinstance(value, dict):
             for name, item in value.items():
+                if name == "resources" and isinstance(item, list):
+                    item = [r for r in item if r.get("status") == "verified"]
                 collect(item, name)
         elif isinstance(value, str):
             if key in {"doi", "preprint_doi"}:
                 value = "https://doi.org/" + value
             elif key not in {"url", "source_url", "source_urls", "lab_url", "profile_url",
-                              "full_text_url", "open_access_url", "pdf_url", "abstract_source_url"}:
+                              "full_text_url", "open_access_url", "pdf_url", "abstract_source_url", "preprint_date_source_url", "team_contribution_url"}:
                 return
             if safe_public_url(value):
                 allowed.add(value)
@@ -140,26 +143,73 @@ class _Page(HTMLParser):
         self.css = ""
         self.in_style = False
         self.articles = 0
+        self.entries = []
+        self.summary = []
+        self.brief_cells = []
+        self.cell = None
+        self.in_brief = self.in_article = False
+        self.work_links = {}
+        self.brief_refs = []
+        self.current_work = None
+        self.link_key = None
+        self.link_text = []
+        self.in_ref = False
 
     def handle_starttag(self, tag, attrs):
         fields = dict(attrs)
         if (tag not in self.tags or len(fields) != len(attrs)
                 or any(key not in {"id", "class", "lang", "charset", "name", "content", "aria-label",
-                                   "tabindex", "href", "rel", "open"} for key in fields)
+                                   "tabindex", "href", "rel", "open", "data-work", "data-resource"} for key in fields)
                 or ("href" in fields and tag != "a")):
             raise ValueError("Unexpected markup or embedded resource in reader HTML.")
+        if fields.get("id") == "brief":
+            self.in_brief = True
+        if tag in ("dt", "dd") and (self.in_article or self.in_brief):
+            self.cell = []
+            cells = self.entries[-1][2] if self.in_article else self.brief_cells
+            cells.append((tag, self.cell))
+        if tag == "h3" and fields.get("id", "").startswith("paper-"):
+            self.current_work = fields["id"][6:]
+        if tag == "li" and fields.get("id", "").startswith("work-"):
+            self.current_work = fields["id"][5:]
+        if tag == "a" and fields.get("class") == "ref":
+            self.in_ref = True
+            if self.in_brief:
+                self.brief_refs.append(fields.get("href"))
+        if "data-work" in fields or "data-resource" in fields:
+            key = (fields.get("data-work"), fields.get("data-resource"))
+            if tag != "a" or not key[0] or self.current_work != key[0] or key in self.work_links:
+                raise ValueError("Misplaced or repeated work destination.")
+            self.link_key = key
+            self.link_text = []
+            self.work_links[key] = (self.link_text, fields.get("href"))
         if tag == "style":
             self.in_style = True
         if tag == "article":
             self.articles += 1
+            self.in_article = True
+            self.entries.append(([], [], []))
         if "id" in fields:
             if fields["id"] in self.anchors:
                 raise ValueError("Duplicate reader anchor.")
             self.anchors.add(fields["id"])
         if tag == "a":
             self.links.append(fields.get("href", ""))
+            if self.in_article:
+                self.entries[-1][1].append(fields.get("href", ""))
 
     def handle_endtag(self, tag):
+        if tag in ("dt", "dd"):
+            self.cell = None
+        if tag == "section":
+            self.in_brief = False
+        if tag == "article":
+            self.in_article = False
+        if tag in ("li", "h3"):
+            self.current_work = None
+        if tag == "a":
+            self.link_key = None
+            self.in_ref = False
         if tag == "style":
             self.in_style = False
 
@@ -168,12 +218,51 @@ class _Page(HTMLParser):
             self.css += data
         else:
             self.prose.append(data)
+            if self.cell is not None and not self.in_ref:
+                self.cell.append(data)
+            if self.in_brief and not self.in_ref:
+                self.summary.append(data)
+            if self.in_article:
+                self.entries[-1][0].append(data)
+            if self.link_key is not None:
+                self.link_text.append(data)
 
-    def check_summary(self, item):
-        prose = " ".join(" ".join(self.prose).split())
-        for row in item["brief"]:
+    def check_summary(self, item, article=None):
+        # Compare only this version and surface. A sentence in a different version
+        # or a hidden appendix must not satisfy a missing qualification.
+        rows = item["brief"]
+        words, cells = self.summary, self.brief_cells
+        if article is not None:
+            words, links, cells = self.entries[article]
+            rows = item.get("index_brief") or rows
+            if links != [item["href"], item["markdown_href"]]:
+                raise ValueError("Reader index points to the wrong version.")
+        elif item.get("reading_layout") == 3:
+            expected_refs = ["#evidence-" + r.replace(":", "-") for b in rows for r in b.get("evidence_refs", [])]
+            if expected_refs != self.brief_refs:
+                raise ValueError("Reader summary citations differ from the selected report.")
+            actual = {k: ("".join(text), url) for k, (text, url) in self.work_links.items()}
+            if actual != item["work_links"]:
+                raise ValueError("A title or resource points to the wrong work or version.")
+        normal = lambda text: " ".join(text.split())
+        prose = normal(" ".join(words))
+        if article is not None:
+            for key in ("label", "pi_name", "institution", "as_of"):
+                if item.get(key) and normal(item[key]) not in prose:
+                    raise ValueError("Reader index identity differs from the selected report.")
+        if item.get("reading_layout") == 3:
+            expected = []
+            for row in rows:
+                body = _Page()
+                body.feed(BUILDER["inline_html"](row["text"]))
+                body.close()
+                expected.extend([("dt", normal(row["label"])), ("dd", normal("".join(body.prose)))])
+            if expected != [(tag, normal("".join(value))) for tag, value in cells]:
+                raise ValueError("Reader summary differs from the selected report.")
+            return
+        for row in rows:
             for key in ("label", "text"):
-                expected = " ".join(row[key].split())
+                expected = normal(row[key])
                 if expected and expected not in prose:
                     raise ValueError("Reader summary differs from the selected report.")
 
@@ -223,7 +312,7 @@ def _verify_zip(archive: Path, output: Path, files: dict[str, bytes], versions: 
         markdown = (output / prefix / "report.md").read_text(encoding="utf-8")
         required = _check_markdown(markdown, allowed, refs)
         page = _Page()
-        page.verify(report, BUILDER["styles"](), allowed, required)
+        page.verify(report, BUILDER["styles"](item.get("reading_layout")), allowed, required)
         if not {"brief", "coverage", "evidence-sources", "report"} <= page.anchors:
             raise ValueError("Missing reader report section.")
         page.check_summary(item)
@@ -232,8 +321,8 @@ def _verify_zip(archive: Path, output: Path, files: dict[str, bytes], versions: 
     page.verify(index, build_report_index.styles(), targets | index_sources, targets)
     if page.articles != len(versions):
         raise ValueError("Reader index scope differs from the selected reports.")
-    for _, _, _, item in versions:
-        page.check_summary(item)
+    for i, (_, _, _, item) in enumerate(versions):
+        page.check_summary(item, i)
 
 
 def _render(folder, metadata, identity, current, prefix):
@@ -267,6 +356,23 @@ def _render(folder, metadata, identity, current, prefix):
     if prefix:
         label += (" · 历史版本 " if profile.get("report_language") == "zh" else " · Earlier version ") + prefix.split("/")[1]
     item = {key: profile.get(key) for key in ("pi_name", "as_of", "report_language", "brief")}
+    if profile.get("reading_layout") == 3:
+        links = {}
+        zh = profile.get("report_language") == "zh"
+        selected = {p["candidate_id"] for p in profile.get("important_publications", [])}
+        for work in BUILDER["_flatten_curated"](read_json(artifacts / "publications.curated.json")):
+            if work.get("match_tier") == "rejected":
+                continue
+            cid = str(work["candidate_id"])
+            name, url = FORMAT["work_link"](work, zh)
+            if url:
+                links[cid, None] = (name, url)
+                if work["candidate_id"] in selected:
+                    links[cid, "title"] = (name, url)
+            for i, pair in enumerate(FORMAT["resource_links"](work, zh)):
+                links[cid, str(i)] = pair
+        item.update(reading_layout=3, work_links=links, index_brief=profile["index_brief"],
+                    institution=profile["institution"])
     item.update(label=label, href=prefix + "report.html", markdown_href=prefix + "report.md")
     return item, document, markdown, allowed, refs
 

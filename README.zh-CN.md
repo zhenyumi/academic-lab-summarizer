@@ -43,9 +43,11 @@ python3 "$cli" "$out" --example
 | [论文与经费](academic-lab-summarizer/modules/publications/guide.md) | 署名、最早版本、项目分工、检索覆盖范围和资助状态 |
 | [报告综合](academic-lab-summarizer/modules/synthesis/guide.md) | 研究主题及其引用、存疑结论、信息缺口和最终报告 |
 
-按证据选择调查路径。信息不全时逐项补证，遇到新线索可增加专题。调查以可核验的问题为单位，不限定论文阅读量。用 `--check` 在临时目录试跑。主题用 `--prepare-review`，开放发现和论文解读用 `--prepare-dossier-review`。详见[复核与续跑](academic-lab-summarizer/references/review.md)。输入可指定 `report_language` 为 `zh`。
+按证据选择调查路径。信息不全时逐项补证，遇到新线索可增加专题。调查以可核验的问题为单位，不限定论文阅读量。用 `--check` 在临时目录试跑，获取一条可选的核查建议。按作者检索与查询单篇论文分开记录。构建通过只说明记录一致，证据是否支持结论仍需核实。主题用 `--prepare-review`，开放发现和论文解读用 `--prepare-dossier-review`。详见[复核与续跑](academic-lab-summarizer/references/review.md)。输入可指定 `report_language` 为 `zh`。
 
-证据或复核发生变化时完整重建。仅在末尾补充编辑说明时使用 `--finalize-only`。最后执行 `python3 "$cli" "$out" --export-reader`，生成独立阅读页和经解压校验的 ZIP。可加 `--history` 保留同组新版历史。继续调查仍需原私有工作区，勿分享完整工作区或跨组索引。
+从简短索引选择报告版本，先看首页要点，再进入对应专题。引用可跳转到证据并返回原处。论文目录分别列出单篇入口、版本和核实过的配套资源。
+
+证据或复核发生变化时完整重建。仅在末尾补充编辑说明时使用 `--finalize-only`。最后执行 `python3 "$cli" "$out" --export-reader`，生成独立阅读页和经解压校验的 ZIP。可加 `--history` 保留同组可验证的历史版本。继续调查仍需原私有工作区，勿分享完整工作区或跨组索引。
 
 从四个 skill 的旧版迁移时，只需使用上面的单个目录。已生成的报告包仍可阅读。若要重新发布旧工作区的报告，请先用原始记录重新构建，更新审计结果。
 

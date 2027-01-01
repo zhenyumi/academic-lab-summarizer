@@ -1751,15 +1751,21 @@ def _markdown_link(label, url):
     return f"[{label}](<{url}>)" if url else label
 
 
-def markdown_themes(themes: list[dict], sources: dict) -> str:
+def markdown_themes(themes: list[dict], sources: dict, *, zh=False, modern=False) -> str:
     """This block is generated from reviewed themes. Other report text may be annotated."""
+    if modern and not themes:
+        return "尚未核实可归属本组的研究主题。\n" if zh else "No research theme has been verified for this group.\n"
     lines = []
     for theme in themes:
         refs = ", ".join(_markdown_link(ref, sources.get(ref)) for ref in theme["evidence_refs"])
-        lines.append(f"**{theme['theme']}** ({theme['confidence']} confidence)")
+        if zh:
+            confidence = {"high": "高", "medium": "中", "low": "低"}.get(theme["confidence"], "待核")
+            lines.append(f"**{theme['theme']}**（可信度{confidence}）")
+        else:
+            lines.append(f"**{theme['theme']}** ({theme['confidence']} confidence)")
         if theme.get("description"):
             lines.append(theme["description"])
-        lines.append(f"Evidence: {refs}\n")
+        lines.append(("依据　" if zh else "Evidence: ") + refs + "\n")
     return "\n".join(lines)
 
 
@@ -1777,6 +1783,14 @@ def build_report(
     sections = _FORMAT["sections"](lab_profile, position_signals.get("signals", []))
     sources = evidence_urls(site_evidence or [], curated)
     link = _markdown_link
+    modern = lab_profile.get("reading_layout") == 3
+    zh = lab_profile.get("report_language") == "zh"
+    citations = {}
+
+    def cite(url):
+        if not _FORMAT["web_url"](url):
+            return ""
+        return "〔" + str(citations.setdefault(url, len(citations) + 1)) + "〕"
 
     def append_section(key):
         title, rows, empty = sections[key]
@@ -1786,6 +1800,9 @@ def build_report(
         for heading, body, refs, urls in rows:
             links = [link(ref, sources.get(ref)) for ref in refs]
             links += [link("Source", url) for url in urls if url not in [sources.get(r) for r in refs]]
+            if modern:
+                destinations = [sources.get(r) for r in refs] + list(urls)
+                links = [cite(url) for url in dict.fromkeys(destinations) if url]
             detail = f" — {body}" if body else ""
             lines.append((f"- **{heading}**{detail} " + " ".join(links)).rstrip())
         lines.append("")
@@ -1797,7 +1814,7 @@ def build_report(
         pi_line += f" ({lab_profile['pi_title']})"
     lines.append(pi_line + "\n")
     lines.append(f"## Institution: {institution}\n")
-    if lab_profile.get("research_summary"):
+    if not modern and lab_profile.get("research_summary"):
         lines.append(f"{lab_profile['research_summary']}\n")
 
     lines.append(f"Evidence as of {lab_profile.get('as_of', 'unknown')}\n")
@@ -1807,15 +1824,16 @@ def build_report(
     for key in priority:
         if key in sections:
             append_section(key)
-    if lab_profile.get("findings") and "findings" not in priority:
+    if "findings" in sections and sections["findings"][1] and "findings" not in priority:
         append_section("findings")
-    append_section("coverage")
-    for key in ("career", "trajectory"):
+    if not modern:
+        append_section("coverage")
+    for key in (() if modern else ("career", "trajectory")):
         if key not in priority:
             append_section(key)
     lines.append("## Research Themes\n")
-    if lab_profile.get("research_themes"):
-        lines.append(markdown_themes(lab_profile["research_themes"], sources))
+    if modern or lab_profile.get("research_themes"):
+        lines.append(markdown_themes(lab_profile["research_themes"], sources, zh=modern and zh, modern=modern))
 
     language = lab_profile.get("report_language", "en")
     zh = language.startswith("zh")
@@ -1831,13 +1849,17 @@ def build_report(
             return f"{pub_types.get(status, status)} · {tiers.get(tier, tier)}"
         return f"{status.replace('_', ' ')} · {tier}"
 
+    primary = {c["candidate_id"]: c for c in curated_list(curated)} if modern else {}
     for pub in important:
-        lines.append(f"- **{pub['title']}** ({pub.get('year', '?')}) [{publication_label(pub)}]")
+        title = pub["title"]
+        if modern:
+            title = link(*_FORMAT["work_link"](primary[pub["candidate_id"]], zh))
+        lines.append(f"- **{title}** ({pub.get('year', '?')}) [{publication_label(pub)}]")
         source = pub.get("summary_source") or {}
         lines.append("  - " + link("来源" if zh else "Source", source.get("source_url")))
         if pub.get("venue"):
             lines.append(f"  - {pub['venue']}")
-        for label, value in _READING["publication_rows"](pub, language):
+        for label, value in _READING["publication_rows"](pub, language, compact=modern):
             lines.append(f"  - {label} — {value}")
         lines.append("")
     if not important:
@@ -1846,8 +1868,16 @@ def build_report(
     lines.append("## Recent Publications\n")
     current = [c for c in curated_list(curated) if _current_paper(c)]
     ambiguous = [c for c in curated_list(curated) if c.get("match_tier") == "ambiguous"]
+    def directory_entry(work):
+        label, target = _FORMAT["work_link"](work, zh)
+        title = link(label, target)
+        resources = [link(k, v) for k, v in _FORMAT["resource_links"](work, zh)]
+        return " · ".join([title, *resources])
+
     for i, c in enumerate(current, 1):
         title = link(c.get("title", "Untitled"), c.get("source_url") or sources.get(f"pub:{c['candidate_id']}"))
+        if modern:
+            title = directory_entry(c)
         lines.append(f"{i}. {title} ({c.get('year', '?')}) [{publication_label(c)}]\n")
     if not current:
         if lab_profile.get("publication_coverage") == "complete":
@@ -1857,7 +1887,35 @@ def build_report(
     if ambiguous:
         lines.append("### 归属待核实，未计入统计\n" if zh else "### Unresolved matches excluded from totals\n")
         for c in ambiguous:
-            lines.append(f"- {link(c.get('title', 'Untitled'), c.get('source_url'))} ({c.get('year', '?')})\n")
+            label = directory_entry(c) if modern else link(c.get('title', 'Untitled'), c.get('source_url'))
+            lines.append(f"- {label} ({c.get('year', '?')})\n")
+
+    if modern:
+        for key in ("positions", "funding", "career", "trajectory", "team", "methods"):
+            if key not in priority:
+                append_section(key)
+        append_section("questions")
+        append_section("coverage")
+        lines.append("## Lab Summary Assessment\n")
+        for dim in fit_assessment.get("dimensions", []):
+            title, status = _FORMAT["assessment_label"](dim, zh)
+            lines.append(f"- **{title}** — {status}")
+        lines.append("\n## Limitations\n")
+        lines.extend("- " + lim for lim in lab_profile.get("limitations", []))
+        lines.append("\n## " + ("来源与附注" if zh else "Sources and notes") + "\n")
+        if lab_profile.get("research_summary") and not any(
+                b["text"] == lab_profile["research_summary"] for b in lab_profile.get("brief", [])):
+            refs = " ".join(cite(sources.get(r)) for r in lab_profile.get("research_refs", []))
+            lines.append(("网站摘录　" if zh else "Website excerpt — ") + lab_profile["research_summary"] + " " + refs + "\n")
+        for url, number in citations.items():
+            lines.append(f"- 〔{number}〕 " + link(_FORMAT["url_label"](url), url))
+        directory_ids = {c["candidate_id"] for c in current + ambiguous}
+        for c in curated_list(curated):
+            if c.get("match_tier") != "rejected" and c["candidate_id"] not in directory_ids:
+                lines.append("- " + directory_entry(c))
+        if zh:
+            lines = [_FORMAT["localize"](s) for s in lines]
+        return "\n".join(lines) + "\n"
 
     for key in ("positions", "team", "methods", "funding"):
         if key not in priority:
@@ -2022,7 +2080,7 @@ def build_audit(
 def derive_profile(
     inp: dict, site_evidence: list[dict], curated: dict, pub_evidence: list[dict],
     themes: dict, *, as_of: str, discipline: dict | None, funding_records: list[dict] | None,
-    publication_audit: dict, plan: dict, review=None, funding_search_log=None,
+    publication_audit: dict, plan: dict, review=None, funding_search_log=None, reading_layout=3,
 ) -> tuple[dict, dict, dict]:
     """Generate source-derived values for both synthesis and independent replay."""
     lab_id, lab_name = inp["lab_id"], inp["lab_name"]
@@ -2032,8 +2090,28 @@ def derive_profile(
     if language not in ("en", "zh"):
         raise ValueError("report_language must be en or zh")
     resolved = _REVIEW["resolve"](review, lab_id, as_of,
-        _REVIEW["catalog"](site_evidence, curated, funding_records) if review is not None else {}, curated)
+        _REVIEW["catalog"](site_evidence, curated, funding_records, layout=reading_layout) if review is not None else {}, curated)
     position_signals = build_position_signals(site_evidence, lab_id, as_of=as_of)
+    if reading_layout == 3 and funding_search_log:
+        # An old negative search cannot establish coverage today. Retain its scope as a gap
+        # unless a new check of the same source and window has superseded it.
+        history = validate_funding_search_log(funding_search_log, lab_id, as_of)
+        _funding_coverage(funding_records, history, lab_id)
+        current = [r for r in history if r.get("checked_date", as_of) == as_of]
+        scopes = {(r["source"], tuple(r.get("window", []))) for r in current}
+        for row in reversed(history):
+            key = row["source"], tuple(row.get("window", []))
+            if key not in scopes:
+                current.append(dict(source=key[0], outcome="not_searched", **({"window": list(key[1])} if key[1] else {})))
+                scopes.add(key)
+        funding_search_log = current
+    if reading_layout == 3 and position_signals["signals"]:
+        # Keep machine IDs for merging and history, never use them as a human job title.
+        for item in position_signals["signals"]:
+            for field, zh in (("details", False), ("details_zh", True)):
+                item[field] = _notice_summary(dict(item, position_id=""), zh)
+        for key, name, sep in (("summary", "details", ". "), ("summary_zh", "details_zh", "。")):
+            position_signals[key] = sep.join(s[name] for s in position_signals["signals"])
     fit_assessment = build_lab_summary_assessment(
         lab_id, themes, site_evidence, curated, position_signals,
         pi_name=pi_name, funding_records=funding_records, current_year=current_year, as_of=as_of,
@@ -2074,7 +2152,11 @@ def derive_profile(
             if coverage != "complete" and dim["status"] == "assessed":
                 dim["status"] = "partial"
     questions = []
-    if not any(s.get("application_status") == "accepting" for s in position_signals["signals"]):
+    if reading_layout == 3:
+        statuses = {s.get("application_status") for s in position_signals["signals"]}
+        if not statuses or statuses & {"invitation", "unknown", "conditional", "rolling"}:
+            questions.append("Which positions are open now, and when could work start?")
+    elif not any(s.get("application_status") == "accepting" for s in position_signals["signals"]):
         questions.append("Which positions are currently open, and what would fund them?")
     if not lab_profile["funding_summary"]["active_grants"] or lab_profile["funding_summary"]["unknown_grants"]:
         questions.append("Which awards or extensions currently support the proposed project?")
@@ -2088,7 +2170,32 @@ def derive_profile(
         questions = [_FORMAT["ZH"].get(q, q) for q in questions]
         lab_profile["limitations"] = [_FORMAT["ZH"].get(q, q) for q in lab_profile["limitations"]]
     lab_profile["follow_up_questions"] = questions
-    _REVIEW["integrate"](lab_profile, position_signals, resolved, language)
+    if reading_layout == 3:
+        if lab_profile.get("research_summary"):
+            lab_profile["research_refs"] = [f"site:{row['evidence_id']}" for row in site_evidence
+                                            if row.get("claim_type") == "research_direction" and _current_site(row)][:2]
+        by_id = {work["candidate_id"]: work for work in curated_list(curated)}
+        notices = [dict(w["publication_notice"], title=w["title"]) for w in by_id.values()
+                   if w.get("publication_notice")]
+        if notices:
+            lab_profile["publication_notices"] = notices
+        for record in lab_profile["publication_trajectory"].get("prior_work", []):
+            original = by_id[record["candidate_id"]]
+            record["work_url"] = _FORMAT["work_link"](original, language == "zh")[1]
+            position = original.get("author_position")
+            if position:
+                record["author_position"] = position
+        for work in lab_profile["important_publications"]:
+            source = by_id[work["candidate_id"]]
+            if source.get("preprint_date_status") == "conflict":
+                work["preprint_date_status"] = "conflict"
+        if language == "zh":
+            for theme in lab_profile.get("research_themes", []):
+                if lab_profile["theme_source"] == "automatic" and theme.get("description", "").startswith("Research cluster centered on"):
+                    theme["description"] = "根据已有题录自动归纳，研究主题仍需结合原文复核。"
+    if reading_layout == 3 and language == "zh":
+        lab_profile["limitations"] = [_FORMAT["translation"](s) for s in lab_profile["limitations"]]
+    _REVIEW["integrate"](lab_profile, position_signals, resolved, language, layout=reading_layout)
     return position_signals, fit_assessment, lab_profile
 
 

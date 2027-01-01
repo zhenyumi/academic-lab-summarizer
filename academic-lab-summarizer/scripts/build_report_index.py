@@ -33,6 +33,16 @@ def scan_lab_summary_reports(reports_dir: Path) -> list[dict]:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
         if not isinstance(data, dict) or data.get("schema_version", 1) not in (1, 2):
             raise ValueError("Unrecognized report format. Keep the previous index and verify report metadata.")
+        if data.get("reading_layout", 2) not in (2, 3):
+            raise ValueError("Unknown reading layout. Keep the last validated index.")
+        if data.get("reading_layout") == 3:
+            source = folder / "artifacts" / "lab_profile.json"
+            if source.parent.is_symlink() or source.is_symlink() or not source.is_file():
+                raise ValueError("Missing profile for the index. Check the saved report.")
+            profile = json.loads(source.read_text(encoding="utf-8"))
+            for field in ("brief", "index_brief", "reading_layout", "as_of", "lab_id", "pi_name"):
+                if data.get(field) != profile.get(field):
+                    raise ValueError("Index differs from its report. Rebuild from verified evidence.")
         if any((folder / name).is_symlink() for name in ("report.md", "report.html")):
             raise ValueError("Linked report files cannot be indexed.")
         if not (folder / "report.html").is_file():
@@ -48,6 +58,8 @@ def scan_lab_summary_reports(reports_dir: Path) -> list[dict]:
             "as_of": data.get("as_of"),
             "created_at": data.get("created_at", ""),
             "brief": data.get("brief") or [],
+            "index_brief": data.get("index_brief"),
+            "institution": profile.get("institution") if data.get("reading_layout") == 3 else None,
             "report_language": data.get("report_language", "en"),
         })
     return sorted(results, key=lambda r: (r["created_at"], r["href"]), reverse=True)
@@ -58,13 +70,14 @@ def styles() -> str:
 :root { color-scheme: light; --line: #d9e2ec; --muted: #465866; }
 * { box-sizing: border-box; }
 body { margin: 0; font: 1rem/1.6 system-ui, sans-serif; color: #1f2933; background: #f7fafc; overflow-wrap: anywhere; }
-main { max-width: 60rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
-a { color: #154f91; text-underline-offset: .18em; }
+main { max-width: 53rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+a:focus-visible { outline: 3px solid #b56818; outline-offset: 4px; }
+a { color: #125f57; text-underline-offset: .18em; }
 h1, h2 { line-height: 1.25; margin: 0 0 .5em; }
 h1 { font-size: clamp(1.5rem, 5vw, 2rem); }
 h2 { font-size: 1.25rem; }
 p { margin: .3em 0; color: var(--muted); }
-article { margin: 1.5rem 0; padding: clamp(1rem, 3vw, 2rem); background: white; border: 1px solid var(--line); border-radius: .5rem; }
+article { margin: 1.5rem 0; padding: clamp(1rem, 3vw, 2rem); background: white; border: 1px solid var(--line); border-radius: .5rem; border-top: 4px solid #13665e; break-inside: avoid; }
 dl { margin-bottom: 0; }
 dl div { border-top: 1px solid var(--line); padding: .6rem 0; display: grid; gap: .5rem; grid-template-columns: 22% 1fr; }
 dt { font-weight: 650; }
@@ -82,12 +95,14 @@ def render_items(items: list[dict]) -> str:
     articles = []
     for item in items:
         zh = item.get("report_language") == "zh"
-        brief = item.get("brief") or []
-        for value in (item.get("label"), item.get("pi_name"), item.get("as_of"), brief):
+        brief = item.get("index_brief") or item.get("brief") or []
+        for value in (item.get("label"), item.get("pi_name"), item.get("as_of"), item.get("institution"), brief):
             check_text(str(value or ""), "index entry")
         meta = []
         if item.get("pi_name"):
             meta.append(e(item["pi_name"]))
+        if item.get("institution"):
+            meta.append(e(item["institution"]))
         if item.get("as_of"):
             meta.append(("核查日期 " if zh else "As of ") + e(item["as_of"]))
         if item.get("markdown_href"):
