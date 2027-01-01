@@ -14,17 +14,6 @@
       ],
       "supporting_site_evidence_ids": [],
       "confidence": "medium"
-    },
-    {
-      "theme_id": 2,
-      "name": "Research Topics Pending Review & Example",
-      "description": "Research cluster centered on Research topics pending review, example, simulations across 2 curated publication(s).",
-      "supporting_publications": [
-        5,
-        6
-      ],
-      "supporting_site_evidence_ids": [],
-      "confidence": "low"
     }
   ],
   "peer_reviewed_publication_count": 5,

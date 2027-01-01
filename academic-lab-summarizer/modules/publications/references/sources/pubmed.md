@@ -8,7 +8,7 @@
 
 Follow [Privacy before every request](../../../../SKILL.md#privacy-before-every-request). Prefer anonymous public PubMed pages. Search with only the public PI name, affiliation, dates or publication identifiers. Never sign in or load stored keys or account data.
 
-Use E-utilities only when its access conditions can be met. If a contact address or credential is required, skip that route unless the user explicitly approves the exact value for NCBI, this task and this purpose in the current request. Never invent a contact. Keep identifying values out of request logs, errors and saved links. If no permitted PubMed route is available, log `skipped` with a privacy reason and try public publisher pages.
+Use E-utilities only when its access conditions can be met. Skip any route requiring a contact or credential. Log the privacy gap and use public alternatives.
 
 ## Rate Limits
 

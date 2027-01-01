@@ -7,9 +7,10 @@ from pathlib import Path
 import shutil
 import tempfile
 
+import review
 from inputs import OBSERVATIONS, check_inputs, prepare_review
 from run_academic_lab_summarizer import ROOT, call, read_json, run_workflow
-from privacy import MANIFEST, check_workspace, snapshot
+from privacy import MANIFEST, check_text, check_workspace, snapshot
 
 EXAMPLES = {
     "lab_summary_input.json": "publications",
@@ -80,7 +81,55 @@ def generate(directory: Path, finalize_only: bool, context: dict) -> Path:
     return report
 
 
-def build(directory: Path, *, example: bool = False, finalize_only: bool = False, check: bool = False):
+def prepare_dossier(directory: Path, staged: Path, before: dict):
+    """Seed durable source bindings from a dry run. Never silently refresh an old stamp."""
+    inputs = read_json(staged / "lab_summary_input.json")
+
+    def rows(name):
+        path = staged / name
+        if path.exists():
+            for line in path.read_text(encoding="utf-8-sig").splitlines():
+                if line.strip():
+                    yield json.loads(line)
+
+    sources = review.catalog(rows("lab_site_evidence.jsonl"),
+                             read_json(staged / "publications.curated.json"), rows("funding_records.jsonl"))
+    seed = review.template(inputs, sources)
+    path = directory / review.FILE
+    if snapshot(directory) != before:
+        raise ValueError("Workspace changed. Retry review preparation.")
+    if path.exists():
+        print("Existing dossier_review.json preserved. Recheck before replacing any changed stamp.")
+        previous = read_json(path).get("sources", {})
+        for key, digest in seed["sources"].items():
+            if previous.get(key) != digest:
+                check_text(key, review.FILE)
+                print("Current source:", key, digest)
+    else:
+        content = json.dumps(seed, ensure_ascii=False, indent=2) + "\n"
+        check_text(content, review.FILE)
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write(content)
+        print("Created dossier_review.json with", len(sources), "source bindings.")
+    print("Next: inspect one item in references/review.md. Keep unsupported claims in questions.")
+
+
+def next_step(staged):
+    profile = read_json(staged / "lab_profile.json")
+    if profile.get("pending_review"):
+        hint = "A source changed. Revisit the marked item with --prepare-dossier-review."
+    elif profile.get("open_questions"):
+        hint = "Check the next open question in dossier_review.json, or record why it remains unknown."
+    elif any(p.get("evidence_gaps") for p in profile["important_publications"]):
+        hint = "Check a representative paper against open text. Record limits in dossier_review.json."
+    elif profile["position_signal"] in ("unknown", "likely_opening"):
+        hint = "Review the full public notice. Separate advertised and remaining places."
+    else:
+        hint = "Compare the brief with the supporting material before delivery."
+    print("Next:", hint)
+
+
+def build(directory: Path, *, example: bool = False, finalize_only: bool = False, check: bool = False, prepare: bool = False):
     directory = directory.resolve()
     if directory.parent.name != "lab_summaries":
         raise ValueError("Expected <workspace>/lab_summaries/<lab_id>")
@@ -112,8 +161,12 @@ def build(directory: Path, *, example: bool = False, finalize_only: bool = False
                 shutil.copyfile(directory / filename, staged / filename)
             if before != snapshot(staged):
                 raise ValueError("Inputs changed during staging. Retry with a consistent snapshot.")
-        if check:
+        if check or prepare:
             generate(staged, False, context)
+            next_step(staged)
+            if prepare:
+                prepare_dossier(directory, staged, before)
+                return None
             print("READY to build. Check the evidence and disclose gaps. Rerun without --check to save a report.")
             return None
 
@@ -127,6 +180,8 @@ def build(directory: Path, *, example: bool = False, finalize_only: bool = False
         if target.exists() or snapshot(directory) != before:
             raise ValueError("The workspace changed during the build. Retry using the updated files.")
         changed = [name for name in after if after[name] != before.get(name)]
+        if (directory / "review-backups").is_symlink() or reports.is_symlink() or reports.parent.is_symlink():
+            raise ValueError("Linked report or backup directory. Restore local directories.")
         replaced = [name for name in changed if name in before and name != "lab_summary_manifest.json"]
         if replaced:
             # Includes any reviewed fields the deterministic workers could not carry forward.
@@ -138,11 +193,30 @@ def build(directory: Path, *, example: bool = False, finalize_only: bool = False
 
         directory.mkdir(parents=True, exist_ok=True)
         reports.mkdir(parents=True, exist_ok=True)
-        for name in changed:
-            (staged / name).replace(directory / name)
-        package.rename(target)
-
-    call("", "build_report_index", workspace)
+        rollback = staged.parent / "rollback"
+        rollback.mkdir()
+        applied = []
+        published = False
+        try:
+            for name in changed:
+                if name in before:
+                    shutil.copy2(directory / name, rollback / name)
+                (staged / name).replace(directory / name)
+                applied.append(name)
+            package.rename(target)
+            published = True
+            call("", "build_report_index", workspace)
+        except BaseException:
+            if published:
+                target.rename(package)
+            for name in reversed(applied):
+                if name in before:
+                    (rollback / name).replace(directory / name)
+                else:
+                    (directory / name).unlink()
+            if replaced:
+                shutil.rmtree(archive)
+            raise
     return target
 
 
@@ -154,8 +228,19 @@ def main() -> None:
     mode.add_argument("--example", action="store_true", help="Run the synthetic demo in a new example-lab-001 folder")
     mode.add_argument("--prepare-review", action="store_true", help="Create an editable theme_review.json once")
     mode.add_argument("--finalize-only", action="store_true", help="Check and package an already reviewed report")
+    mode.add_argument("--prepare-dossier-review", action="store_true", help="Prepare durable evidence bindings")
+    mode.add_argument("--export-reader", action="store_true", help="Export the selected group's checked reading copy")
+    parser.add_argument("--history", action="store_true", help="Include prior snapshots of this group in reader export")
     args = parser.parse_args()
+    if args.history and not args.export_reader:
+        parser.error("--history requires --export-reader")
     try:
+        if args.artifact_dir.is_symlink() or args.artifact_dir.parent.is_symlink():
+            raise ValueError("Select a private local dossier directory.")
+        if args.export_reader:
+            from reader import export_reader
+            print("Reader:", export_reader(args.artifact_dir.resolve(), history=args.history))
+            return
         if args.prepare_review:
             directory = args.artifact_dir.resolve()
             if directory.parent.name != "lab_summaries":
@@ -163,9 +248,16 @@ def main() -> None:
             check_workspace(directory)
             print("Edit", prepare_review(directory), "then rerun without --prepare-review.")
             return
-        report = build(args.artifact_dir, example=args.example, finalize_only=args.finalize_only, check=args.check)
+        report = build(args.artifact_dir, example=args.example, finalize_only=args.finalize_only, check=args.check, prepare=args.prepare_dossier_review)
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        parser.exit(2, f"STOP. {exc}\nFix the indicated input and rerun --check. Keep existing evidence.\n")
+        diagnostic = str(exc)
+        try:
+            check_text(diagnostic, "diagnostic")
+            if isinstance(exc, OSError):
+                diagnostic = "Local file operation failed. Check private paths and permissions."
+        except ValueError:
+            diagnostic = "Privacy check: diagnostic suppressed. Inspect the indicated stage locally."
+        parser.exit(2, f"STOP. {diagnostic}\nFix the indicated input and rerun --check. Keep existing evidence.\n")
     if report:
         print(f"Report: {report / 'report.html'}")
         print(f"Markdown: {report / 'report.md'}")

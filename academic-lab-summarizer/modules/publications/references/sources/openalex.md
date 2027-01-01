@@ -14,7 +14,7 @@ https://api.openalex.org
 
 Follow [Privacy before every request](../../../../SKILL.md#privacy-before-every-request). Use the examples only where anonymous queries are allowed. Send minimum public PI, institution and work details. Never look up contact details or load credentials from the environment.
 
-If identification or a key is required, skip by default. Only use an exact value the user explicitly approves for OpenAlex, this task and purpose in the current request. For a privacy skip, log `skipped`, explain the privacy reason and report unknown coverage. Continue with public alternatives such as Crossref.
+Skip any source requiring credentials or contact information. Log a privacy skip and continue with other public evidence.
 
 ## Rate Limits
 

@@ -14,7 +14,8 @@ REQUIRED = {
     "lab_site_evidence.jsonl": "Record per-claim excerpts or an explicit research gap. See modules/site/guide.md.",
     "publication_candidates.jsonl": "Record one row per result. If none, keep an empty file and log search outcomes. See modules/publications/guide.md.",
 }
-OBSERVATIONS = set(REQUIRED) | {"publication_search_log.jsonl", "funding_records.jsonl", "theme_review.json"}
+OBSERVATIONS = set(REQUIRED) | {"publication_search_log.jsonl", "funding_records.jsonl", "theme_review.json",
+                                "funding_search_log.jsonl", "dossier_review.json"}
 FIELDS = {
     "lab_pages.jsonl": ("url",),
     "lab_site_evidence.jsonl": ("source_url", "claim_type", "snippet", "extraction_status", "evidence_quality"),
@@ -57,6 +58,11 @@ def check_identity(data, folder):
             raise ValueError("lab_summary_input.json: as_of must be a valid YYYY-MM-DD date.") from None
     if not isinstance(data.get("biomedical_relevant", False), bool):
         raise ValueError("lab_summary_input.json: biomedical_relevant must be true or false without quotes.")
+    if data.get("report_language", "en") not in ("zh", "en"):
+        raise ValueError("lab_summary_input.json: report_language must be zh or en.")
+    count = data.get("representative_count")
+    if count is not None and (type(count) is not int or count < 0):
+        raise ValueError("representative_count must be a nonnegative integer or null.")
     years = data.get("year_range")
     if years is not None and (not isinstance(years, list) or len(years) != 2
             or any(type(v) is not int for v in years) or years[1] < years[0]):

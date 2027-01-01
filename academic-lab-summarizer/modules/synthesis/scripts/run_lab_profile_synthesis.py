@@ -9,7 +9,9 @@ import json
 import re
 from pathlib import Path
 
+_REVIEW = runpy.run_path(str(Path(__file__).resolve().parents[3] / "scripts" / "review.py"))
 _FORMAT = runpy.run_path(str(Path(__file__).with_name("dossier_sections.py")))
+_READING = runpy.run_path(str(Path(__file__).with_name("publication_reading.py")))
 
 
 def read_json(path: Path) -> dict:
@@ -204,23 +206,102 @@ def position_summary(signals: list[dict], category: str | None = None) -> str:
     return next((s for s in _POSITION_PRIORITY if s in observed), "none")
 
 
+_NOTICE_STATUSES = (
+    "accepting", "rolling", "conditional", "invitation", "closed", "filled", "unknown", "detail",
+)
+_NOTICE_LABELS = {
+    "accepting": "Accepting applications", "rolling": "Rolling review, availability unverified",
+    "conditional": "Conditional recruitment", "invitation": "General invitation",
+    "closed": "Closed", "filled": "Filled", "expired": "Deadline passed",
+    "unknown": "Application status unverified",
+}
+
+
+def _notice_review(ev: dict) -> dict:
+    """The reviewer supplies meaning. Check each cited value against that row's public excerpt."""
+    review = ev["notice_review"]
+    if not isinstance(review, dict) or review.keys() - {
+        "scope", "status", "basis", "original_count", "remaining_count", "contract_term",
+    }:
+        raise ValueError("Invalid notice_review fields")
+    basis = review.get("basis")
+    if (not isinstance(basis, str) or not basis.strip() or basis not in ev.get("snippet", "")
+            or not _FORMAT["web_url"](ev.get("source_url"))):
+        raise ValueError("notice_review needs a literal excerpt and a public source")
+    if review.get("scope") not in ("full_notice", "snippet") or review.get("status") not in _NOTICE_STATUSES:
+        raise ValueError("Invalid notice_review scope or status")
+    if ev.get("position_category") not in (*POSITION_KEYWORDS, "other"):
+        raise ValueError("notice_review needs a position_category")
+    for field in ("posted_date", "last_verified_date", "application_deadline"):
+        if ev.get(field) and _position_date(ev[field]) != ev[field]:
+            raise ValueError("Invalid notice date")
+    if ev.get("posted_date") and ev.get("last_verified_date") and ev["posted_date"] > ev["last_verified_date"]:
+        raise ValueError("Verification predates the notice")
+    if (ev.get("application_deadline") and ev["application_deadline"] not in basis
+            and _deadline(basis) != ev["application_deadline"]):
+        raise ValueError("Application deadline needs a quoted date")
+    for value in (review.get("contract_term"), ev.get("application_method"), ev.get("funding_requirement")):
+        if value is not None and (not isinstance(value, str) or (value and (not value.strip() or value not in basis))):
+            raise ValueError("Notice terms need literal source support")
+    # Exclude date and contract numerals from the candidate count evidence.
+    text = re.sub(r"\d{4}-\d\d-\d\d", "", basis.replace(review.get("contract_term") or "", ""))
+    text = _DEADLINE.sub("", text)
+    words = "zero one two three four five six seven eight nine ten".split()
+    for field in ("original_count", "remaining_count"):
+        value = review.get(field)
+        if value is None:
+            continue
+        if type(value) is not int or value < (1 if field == "original_count" else 0):
+            raise ValueError("Invalid notice headcount")
+        choices = f"{value}|{words[value]}" if value < len(words) else str(value)
+        matches = re.findall(rf"(?<![\dA-Za-z])(?:{choices})(?![\dA-Za-z]|\s*[- ]?(?:years?|months?|days?)\b)",
+                             text, re.I)
+        required = 2 if review.get("original_count") == review.get("remaining_count") else 1
+        if len(matches) < required:
+            raise ValueError("Notice headcount needs a direct quotation")
+    if (review.get("remaining_count") is not None and review.get("original_count") is not None
+            and review["remaining_count"] > review["original_count"]):
+        raise ValueError("Remaining count exceeds original headcount")
+    return review
+
+
 def _position_snapshot(ev: dict, snippet: str, role: str, as_of: str) -> dict:
     stated = _deadline(snippet)
     supplied = _position_date(ev.get("application_deadline"))
     deadline = supplied or stated
     strength, reason = _position_decision(snippet, role, ev, as_of, deadline)
-    if supplied and stated and supplied != stated:
+    deadlines = {_deadline(m[0]) for m in _DEADLINE.finditer(snippet)}
+    if (supplied and stated and supplied != stated) or len(deadlines) > 1:
         strength, reason = "unknown", "conflicting_deadlines"
+    review = ev.get("notice_review") or {}
+    if review and reason not in {"missing_evidence", "future_observation", "conflicting_deadlines", "weak_evidence"}:
+        if ev.get("extraction_status") not in ("extracted", "partial"):
+            strength, reason = "unknown", "missing_evidence"
+        elif ev.get("evidence_quality") not in ("research_description", "profile_snippet"):
+            strength, reason = "unknown", "weak_evidence"
+        elif review["status"] in {"closed", "filled"}:
+            strength, reason = "closed_or_past", "reviewed_closure"
+        elif reason in {"not_recruitment", "unresolved_deadline"}:
+            strength, reason = "unknown", "reviewed_excerpt"
     eid = ev.get("evidence_id")
     refs = [f"site:{eid}"] if type(eid) is int and eid > 0 else []
     if not refs or not ev.get("source_url"):
         strength, reason = "unknown", "missing_provenance"
     observed = ev.get("last_verified_date") or ev.get("last_observed_or_posted_date") or ev.get("posted_date") or ""
     funding = ev.get("funding_requirement") or ""
-    if reason == "conditional_funding" and not funding:
+    if not funding and (reason == "conditional_funding" or (review and _FELLOWSHIP.search(snippet.casefold()))):
         funding = "Check fellowship or external funding conditions"
+    remaining = review.get("remaining_count")
+    if (ev.get("last_verified_date") != as_of or review.get("scope") != "full_notice"
+            or ev.get("extraction_status") != "extracted"):
+        remaining = None
     return {
         "source_url": ev.get("source_url", ""),
+        "extraction_status": ev.get("extraction_status", ""),
+        "notice_review": review,
+        "original_count": review.get("original_count"),
+        "remaining_count": remaining,
+        "contract_term": review.get("contract_term") or "",
         "snippet": snippet,
         "position_category": role,
         "signal_strength": strength,
@@ -235,19 +316,127 @@ def _position_snapshot(ev: dict, snippet: str, role: str, as_of: str) -> dict:
     }
 
 
-def _resolve_posting(history: list[dict]) -> dict:
-    # A recent page visit must not reopen a dated and explicitly closed job.
-    def effective_date(row):
-        return _position_date(row["posted_date"]) or _position_date(row["last_observed_or_posted_date"])
+def _notice_summary(signal, zh=False):
+    role = signal["position_category"]
+    if zh:
+        role = {"postdoc": "博士后", "phd": "博士生", "masters": "硕士生", "undergraduate": "本科生",
+                "research_assistant": "研究助理", "technician": "技术员", "lab_manager": "实验室经理",
+                "staff_scientist": "研究科学家"}.get(role, "招聘")
+    else:
+        role = role.replace("_", " ") if role not in {"other", "none"} else "Recruitment"
+    parts = [role]
+    if signal.get("position_id"):
+        parts.append(signal["position_id"])
+    status = signal["application_status"]
+    original = signal.get("original_count")
+    if original is not None:
+        parts.append(f"原招 {original} 人" if zh else f"Originally advertised {original}")
+    labels = {
+        "accepting": "接受申请", "rolling": "滚动审阅，当前状态待核", "conditional": "有条件招募",
+        "invitation": "一般邀请", "closed": "已关闭", "filled": "已招满", "expired": "已截止",
+        "unknown": "申请状态待核",
+    } if zh else _NOTICE_LABELS
+    parts.append(labels[status])
+    if status == "accepting":
+        parts.extend([("核查于 " if zh else "Checked ") + signal["last_verified_date"], signal["application_method"]])
+    if signal.get("application_deadline"):
+        parts.append(("截止日 " if zh else "Deadline ") + signal["application_deadline"])
+    if signal.get("funding_requirement"):
+        parts.append(signal["funding_requirement"])
+    if status in {"accepting", "conditional", "rolling", "unknown"}:
+        count = signal["remaining_count"]
+        if zh:
+            parts.append("余缺未核实" if count is None else f"剩余 {count} 人")
+        else:
+            parts.append("Remaining places unverified" if count is None else f"{count} remaining")
+    return " · ".join(parts)
 
-    ordered = sorted(history, key=effective_date, reverse=True)
-    latest = dict(ordered[0])
-    unresolved = [s for s in ordered if not effective_date(s) or effective_date(s) == effective_date(latest)]
-    strengths = {s["signal_strength"] for s in unresolved}
-    if len(strengths) > 1:
-        latest.update(signal_strength="unknown", classification_reason="conflicting_evidence")
-        latest["evidence_refs"] = list(dict.fromkeys(ref for s in unresolved for ref in s["evidence_refs"]))
-    strength = latest["signal_strength"]
+
+def _resolve_posting(history: list[dict], today: str, ambiguous=False) -> dict:
+    # Posted dates identify versions. Visiting an old page again cannot supersede a closure.
+    ordered = sorted(history, key=lambda r: (r["evidence_refs"], r["source_url"], r["snippet"]))
+    ordered.sort(key=lambda r: r["posted_date"], reverse=True)
+    version = ordered[0]["posted_date"]
+    current = [s for s in ordered if s["posted_date"] in ("", version)]
+    latest = dict(current[0])
+    latest["prior_observations"] = [s for s in ordered if s["posted_date"] not in ("", version)]
+    latest["observations"] = current
+    latest["evidence_refs"] = sorted({ref for s in current for ref in s["evidence_refs"]})
+    latest["source_urls"] = sorted({s["source_url"] for s in current})
+    latest["last_verified_date"] = max(s["last_verified_date"] for s in current)
+    latest["snippet"] = " ".join(dict.fromkeys(s["snippet"] for s in current))
+    latest.pop("notice_review", None)
+    reviewed = [s for s in current if s.get("notice_review")]
+    statuses = {s["notice_review"]["status"] for s in reviewed} - {"detail"}
+    conflict = ambiguous or any(s["classification_reason"] in {
+        "conflicting_deadlines", "missing_evidence", "future_observation", "missing_provenance",
+        "unresolved_deadline", "weak_evidence",
+    } for s in current)
+    for field in ("application_deadline", "original_count", "remaining_count", "contract_term"):
+        values = {s.get(field) for s in current if s.get(field) not in ("", None)}
+        if len(values) > 1:
+            conflict = True
+        latest[field] = next(iter(values)) if len(values) == 1 else (None if field.endswith("_count") else "")
+    for field in ("application_method", "funding_requirement"):
+        latest[field] = " / ".join(sorted({s[field] for s in current if s[field]}))
+    deadline = latest["application_deadline"]
+    original, remaining = latest["original_count"], latest["remaining_count"]
+    if original is not None and remaining is not None and remaining > original:
+        conflict = True
+
+    strengths = {s["signal_strength"] for s in current}
+    closed = "closed_or_past" in strengths or bool(statuses & {"closed", "filled"})
+    positive = bool(statuses & {"accepting", "rolling", "conditional"})
+    if not reviewed:
+        # Keep legacy signals for readers of the old schema. A legacy keyword match
+        # never establishes that applications or specific places remain available.
+        if len(strengths) > 1:
+            conflict = True
+    if reviewed and "unknown" in statuses:
+        conflict = True
+    if "invitation" in statuses and (positive or closed):
+        conflict = True
+    if closed and (positive or bool({"likely_opening", "confirmed_opening"} & {
+            s["signal_strength"] for s in current if not s.get("notice_review")})):
+        # An actual expiry is decisive even if the original notice still welcomes applications.
+        if not deadline or deadline >= today:
+            conflict = True
+    if (closed and remaining) or ("accepting" in statuses and remaining == 0):
+        conflict = True
+
+    status = "unknown"
+    strength, reason = latest["signal_strength"], latest["classification_reason"]
+    if conflict:
+        strength, reason = "unknown", "ambiguous_identity" if ambiguous else "conflicting_evidence"
+        latest["remaining_count"] = None
+    elif closed or (deadline and deadline < today):
+        status = "filled" if "filled" in statuses else ("expired" if deadline and deadline < today else "closed")
+        strength, reason = "closed_or_past", status
+    elif "invitation" in statuses or (not reviewed and strength == "generic_recruitment"):
+        status, strength, reason = "invitation", "generic_recruitment", "general_invitation"
+    elif "conditional" in statuses or latest["funding_requirement"]:
+        status, strength, reason = "conditional", "likely_opening", "conditional_funding"
+    elif reviewed:
+        live = any(s["notice_review"]["status"] == "accepting"
+                   and s["notice_review"]["scope"] == "full_notice"
+                   and s["extraction_status"] == "extracted" and s["last_verified_date"] == today
+                   for s in reviewed)
+        if (live and latest["position_category"] in POSITION_KEYWORDS
+                and any(s["application_method"] and s["notice_review"]["scope"] == "full_notice"
+                        and s["extraction_status"] == "extracted" for s in reviewed)
+                and (any(s["application_deadline"] for s in reviewed) or "rolling" in statuses)):
+            status, strength, reason = "accepting", "confirmed_opening", "verified_application_route"
+        elif "rolling" in statuses:
+            status, strength, reason = "rolling", "likely_opening", "rolling_review"
+        elif positive:
+            strength, reason = "likely_opening", "verify_current_availability"
+        else:
+            strength, reason = "unknown", "missing_recruitment_evidence"
+    if status not in {"accepting", "closed", "filled"}:
+        latest["remaining_count"] = None
+    latest.update(application_status=status, signal_strength=strength, classification_reason=reason)
+    latest["notice_status"] = ("invitation" if status == "invitation" else
+                               "documented" if statuses - {"unknown"} else "unverified")
     latest["confidence"] = {
         "confirmed_opening": "high", "likely_opening": "medium", "generic_recruitment": "low"
     }.get(strength, "unknown")
@@ -255,8 +444,8 @@ def _resolve_posting(history: list[dict]) -> dict:
         "closed_or_past": "closed_or_past", "none": "no_opening", "unknown": "other",
         "generic_recruitment": "generic_recruitment",
     }.get(strength, latest["position_category"] + "_opening")
-    latest["details"] = latest["snippet"][:120] or "No details"
-    latest["prior_observations"] = ordered[1:]
+    latest["details"] = _notice_summary(latest)
+    latest["details_zh"] = _notice_summary(latest, zh=True)
     return latest
 
 
@@ -265,35 +454,67 @@ def build_position_signals(site_evidence: list[dict], lab_id: str, as_of=None) -
     if not today:
         raise ValueError("as_of must be a calendar date in YYYY-MM-DD format")
     postings = {}
+    unnumbered = {}
+    seen = set()
     for ev in site_evidence:
         if ev.get("claim_type") != "position_signal":
             continue
         if ev.get("lab_id", lab_id) != lab_id:
             raise ValueError("Foreign lab_id in position evidence")
-        # A dedicated requisition ID can link a lab notice and an HR page.
-        key = ev.get("position_id") or ev.get("source_url")
-        for clause in _position_clauses(ev.get("snippet") or ""):
-            roles = _position_roles(clause) or [ev.get("position_category") or classify_position(clause)]
+        eid = ev.get("evidence_id")
+        if type(eid) is not int or eid <= 0 or eid in seen:
+            raise ValueError("Invalid or duplicate position evidence_id")
+        seen.add(eid)
+        pid = ev.get("position_id") or ""
+        if not isinstance(pid, str) or pid.strip() != pid:
+            raise ValueError("Invalid position_id")
+        # A review binds one explicit role to a particular excerpt, including non-English text.
+        if "notice_review" in ev:
+            review = _notice_review(ev)
+            clauses = [(review["basis"], [ev["position_category"]])]
+        else:
+            clauses = [(c, _position_roles(c) or [ev.get("position_category") or classify_position(c)])
+                       for c in _position_clauses(ev.get("snippet") or "")]
+        for clause, roles in clauses:
             for role in roles:
-                postings.setdefault((key, role), []).append(_position_snapshot(ev, clause, role, today))
+                # Collapse exact reposts only. Other anonymous observations stay independent.
+                identity = ""
+                if not pid:
+                    identity = json.dumps({k: ev.get(k) for k in (
+                        "posted_date", "application_deadline", "notice_review", "application_method",
+                        "funding_requirement", "extraction_status", "evidence_quality",
+                    )}, sort_keys=True) + clause
+                key = (pid, role, identity)
+                postings.setdefault(key, []).append(_position_snapshot(ev, clause, role, today))
+                if not pid:
+                    unnumbered.setdefault((ev.get("source_url"), role), set()).add(key)
 
-    # A closure update may give the requisition ID without repeating the role.
-    for key, role in list(postings):
-        if role not in ("other", "none"):
+    # Same page and role do not suffice to merge different unnumbered notices.
+    ambiguous = {key for keys in unnumbered.values() if len(keys) > 1 for key in keys}
+    for key in list(postings):
+        pid, role, _ = key
+        if not pid or role not in ("other", "none"):
             continue
-        group = postings[key, role]
-        matches = [r for k, r in postings if k == key and r in POSITION_KEYWORDS]
-        if len(matches) == 1 and all(s["position_id"] and s["signal_strength"] == "closed_or_past" for s in group):
+        group = postings[key]
+        matches = [k for k in postings if k[0] == pid and k[1] in POSITION_KEYWORDS]
+        if not all(s["signal_strength"] == "closed_or_past" for s in group):
+            continue
+        if len(matches) == 1:
             target = matches[0]
-            postings[key, target].extend(dict(s, position_category=target) for s in group)
-            del postings[key, role]
-    signals = [dict(_resolve_posting(rows), signal_id=i) for i, rows in enumerate(postings.values(), 1)]
+            postings[target].extend(dict(s, position_category=target[1]) for s in group)
+            del postings[key]
+        elif matches:
+            ambiguous.update(matches)
+    signals = [dict(_resolve_posting(postings[key], today, key in ambiguous), signal_id=i)
+               for i, key in enumerate(sorted(postings), 1)]
     return {
         "lab_id": lab_id,
         "as_of": today,
         "signals": signals,
         "overall_position_signal": position_summary(signals),
         "postdoc_position_signal": position_summary(signals, "postdoc"),
+        "summary": ". ".join(dict.fromkeys(s["details"] for s in signals)) or "No recruitment evidence found.",
+        "summary_zh": "。".join(dict.fromkeys(s["details_zh"] for s in signals)) or "尚未查到招聘依据。",
         "notes": f"Found {len(signals)} position signal(s).",
     }
 
@@ -655,8 +876,19 @@ def _award_period(record: dict, as_of: str) -> tuple[str, list[str]]:
         return "unknown", ["No direct source URL."]
     if record.get("funding_type") == "publication_acknowledgment":
         return "unknown", ["A publication acknowledgment cannot establish an active award."]
-    if any(record.get(field) in (False, "rejected", "mismatch") for field in ("pi_match", "institution_match")):
+    if any(field in record and record[field] not in (True, "confirmed", "verified")
+           for field in ("pi_match", "institution_match")):
         return "unknown", ["Check investigator and institution identity."]
+    role = str(record.get("pi_role") or "").casefold().strip()
+    if record.get("funding_type") not in _NON_GRANT_SUPPORT and role not in {
+        "pi", "co-pi", "co-i", "mpi", "coordinator", "principal investigator", "co-investigator",
+        "co-principal investigator", "contact pi", "project lead",
+    }:
+        return "unknown", ["The target investigator's award role is unverified."]
+    if record.get("last_verified_date"):
+        checked = record["last_verified_date"]
+        if _position_date(checked) != checked or checked > as_of:
+            return "unknown", ["Award verification date needs review."]
     try:
         start, latest_start = _date_span(str(record.get("start_date") or ""))
         earliest_end, end = _date_span(str(record.get("end_date") or ""))
@@ -674,7 +906,9 @@ def _award_period(record: dict, as_of: str) -> tuple[str, list[str]]:
         return status, []
     if status != "active":
         return "unknown", ["Active status has not been verified."]
-    if record.get("status_verified") is not True:
+    current_confirmation = (record.get("status_verified") is True
+                            and (not record.get("last_verified_date") or record["last_verified_date"] == as_of))
+    if not current_confirmation:
         if not end:
             return "unknown", ["No end date or explicit active-status confirmation."]
         if (start and as_of < latest_start) or earliest_end < as_of:
@@ -689,19 +923,20 @@ def _funding_timeline(records: list[dict], as_of: str) -> list[dict]:
     fields = ("record_id", "source_db", "source_url", "title", "funder", "award_id", "cycle_id",
               "project_id", "funding_type", "pi_role", "status", "start_date", "end_date",
               "amount", "currency", "snippet", "last_verified_date")
-    for idx, rec in enumerate(records, 1):
+    for rec in records:
         agency = str(rec.get("funder_id") or rec.get("funder") or "").casefold().strip()
         code = str(rec.get("project_id") or rec.get("award_id") or "").strip().casefold()
         # A paper acknowledgment and a retrieved grant represent distinct evidence.
         key = (agency, code, rec.get("cycle_id"), rec.get("funding_type", "government_grant"))
         if not code or not agency:
             key += (rec.get("source_url"), rec.get("title"), rec.get("start_date"))
-        groups.setdefault(key, []).append((rec.get("record_id") or idx, rec))
+        groups.setdefault(key, []).append((rec.get("record_id"), rec))
 
     timeline = []
     for rows in groups.values():
+        rows.sort(key=lambda item: (str(item[0]), item[1].get("source_url", "")))
         entry = {k: rows[0][1][k] for k in fields if k in rows[0][1]}
-        entry["record_ids"] = list(dict.fromkeys(rid for rid, _ in rows))
+        entry["record_ids"] = [rid for rid, _ in rows if rid is not None]
         entry["source_urls"] = list(dict.fromkeys(
             rec["source_url"] for _, rec in rows if re.match(r"^https?://[^/\s]+", rec.get("source_url") or "")
         ))
@@ -731,18 +966,141 @@ def _funding_timeline(records: list[dict], as_of: str) -> list[dict]:
     return sorted(timeline, key=lambda rec: (str(rec.get("start_date") or "9999"), str(rec.get("award_id") or "")))
 
 
+_FUNDING_OUTCOMES = {
+    "records", "no_results", "not_searched", "failed", "rate_limited", "privacy_skipped", "partial",
+}
+
+
+def _record_id(value) -> bool:
+    return (type(value) is int and value > 0) or (
+        isinstance(value, str) and bool(re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", value))
+    )
+
+
+def validate_funding_search_log(rows, lab_id, as_of):
+    """Keep only source-level results. Reject raw requests, free text errors and foreign rows."""
+    allowed = {"source", "outcome", "checked_date", "lab_id", "record_ids", "window"}
+    checked = []
+    for index, row in enumerate(rows or [], 1):
+        error = f"Invalid funding_search_log.jsonl row {index}"
+        if not isinstance(row, dict) or row.keys() - allowed:
+            raise ValueError(error + " fields")
+        name, outcome = row.get("source"), row.get("outcome")
+        if not isinstance(name, str) or not re.fullmatch(r"[\w][\w .-]{0,79}", name):
+            raise ValueError(error + " source")
+        if not isinstance(outcome, str) or outcome not in _FUNDING_OUTCOMES:
+            raise ValueError(error + " outcome")
+        if lab_id is not None and row.get("lab_id", lab_id) != lab_id:
+            raise ValueError(error + " lab_id")
+        if "checked_date" in row:
+            when = row["checked_date"]
+            if not when or _position_date(when) != when or when > as_of:
+                raise ValueError(error + " checked_date")
+        if "window" in row:
+            years = row["window"]
+            if (not isinstance(years, list) or len(years) != 2
+                    or not all(type(y) is int for y in years)
+                    or not 1000 <= years[0] <= years[1] <= int(as_of[:4])):
+                raise ValueError(error + " window")
+        ids = row.get("record_ids", [])
+        if (not isinstance(ids, list) or not all(_record_id(i) for i in ids)
+                or len(ids) != len(set(ids)) or (ids and outcome not in {"records", "partial"})):
+            raise ValueError(error + " record_ids")
+        checked.append(dict(row))
+    return sorted(checked, key=lambda row: (row["source"], row.get("checked_date", ""), row["outcome"]))
+
+
+def _funding_coverage(records, sources, lab_id):
+    """Separate retrieval of records from completion of the explicitly named search scope."""
+    by_id = {}
+    for index, record in enumerate(records or []):
+        if lab_id is not None and record.get("lab_id", lab_id) != lab_id:
+            raise ValueError("Foreign lab_id in funding records")
+        if "record_id" in record:
+            key = record["record_id"]
+            if not _record_id(key) or str(key) in by_id:
+                raise ValueError("Invalid or duplicate funding record_id")
+            by_id[str(key)] = index
+    if not sources:
+        return "not_searched" if records is None else "unverified"
+    complete = True
+    covered = set()
+    outcomes = {}
+    for row in sources:
+        ids = [str(key) for key in row.get("record_ids", [])]
+        scope = (row["source"], tuple(row.get("window", [])), row.get("checked_date"))
+        outcomes.setdefault(scope, set()).add(row["outcome"])
+        if {"records", "no_results"} <= outcomes[scope]:
+            complete = False
+        if not set(ids) <= by_id.keys():
+            raise ValueError("Unknown funding record_id in search log")
+        if not row.get("checked_date") or not row.get("window") or row["outcome"] not in {"records", "no_results"}:
+            complete = False
+        if row["outcome"] == "records":
+            matches = [by_id[key] for key in ids] if ids else [
+                i for i, rec in enumerate(records or []) if rec.get("source_db") == row["source"]
+            ]
+            if not matches:
+                complete = False
+            covered.update(matches)
+    if complete and len(covered) == len(records or []):
+        return "complete"
+    if not records and all(s["outcome"] == "not_searched" for s in sources):
+        return "not_searched"
+    return "partial"
+
+
+def _funding_text(search, active, historical, unknown, support, acknowledgments, zh=False):
+    text = []
+    if active:
+        text.append(f"核实在研项目 {len(active)} 项。" if zh else f"{len(active)} active award(s) verified.")
+    if historical:
+        text.append(f"历史资助 {len(historical)} 项。" if zh else f"{len(historical)} historical award(s) documented.")
+    if unknown:
+        text.append(f"{len(unknown)} 条记录的状态或归属待核。" if zh else
+                    f"{len(unknown)} record(s) need award status or attribution review.")
+    if support:
+        text.append(f"其他支持记录 {len(support)} 条。" if zh else f"{len(support)} other support record(s).")
+    if acknowledgments:
+        text.append("论文致谢不能单独证明项目在研。" if zh else
+                    "Publication acknowledgments alone cannot verify active awards.")
+    if search == "complete" and not (active or historical or unknown or support):
+        text.append("所列来源和时间范围内未找到匹配记录。" if zh else
+                    "No matches in the listed sources and time windows.")
+    elif not active:
+        text.append("当前在研项目未核实。" if zh else "Current awards remain unverified.")
+    labels = {
+        "complete": "已查完所列范围。", "partial": "检索覆盖不完整。",
+        "not_searched": "未查询外部资助。", "unverified": "缺少分来源检索记录，覆盖范围未核实。",
+    } if zh else {
+        "complete": "Search completed for the listed scope.",
+        "partial": "Search coverage is incomplete.",
+        "not_searched": "External awards were not searched.",
+        "unverified": "Search coverage is unverified without a source log.",
+    }
+    text.append(labels[search])
+    return ("" if zh else " ").join(text)
+
+
 def build_funding_summary(
     site_evidence: list[dict],
     curated: dict,
     funding_records: list[dict] | None,
     current_year: int,
     as_of: str | None = None,
+    funding_search_log: list[dict] | None = None,
+    *, lab_id: str | None = None,
 ) -> dict:
     if as_of is None:
         now = datetime.now()
         as_of = now.date().isoformat() if now.year == current_year else f"{current_year:04d}-12-31"
     as_of = datetime.strptime(as_of, "%Y-%m-%d").date().isoformat()
+    sources = validate_funding_search_log(funding_search_log, lab_id, as_of)
+    search = _funding_coverage(funding_records, sources, lab_id)
+    # Keep legacy file-state labels for older consumers. Use search_coverage for all claims.
     coverage = "not_searched" if funding_records is None else ("records" if funding_records else "no_results")
+    if sources and not funding_records:
+        coverage = "no_results" if search == "complete" else search
     timeline = _funding_timeline(funding_records or [], as_of)
     non_grant_support = [r for r in timeline if r["funding_type"] in _NON_GRANT_SUPPORT]
     grants = [r for r in timeline if r["funding_type"] not in _NON_GRANT_SUPPORT]
@@ -791,11 +1149,15 @@ def build_funding_summary(
     for pf in pub_funders:
         pf["years"].sort()
     return {
-        "coverage": coverage, "as_of": as_of, "timeline": timeline, "unknown_grants": unknown_grants,
+        "coverage": coverage, "search_coverage": search, "sources": sources,
+        "summary": _funding_text(search, active_grants, historical_grants, unknown_grants, non_grant_support, pub_funders),
+        "summary_zh": _funding_text(search, active_grants, historical_grants, unknown_grants,
+                                    non_grant_support, pub_funders, zh=True),
+        "as_of": as_of, "timeline": timeline, "unknown_grants": unknown_grants,
         "active_grants": active_grants, "historical_grants": historical_grants,
         "non_grant_support": non_grant_support, "site_funding_signals": site_funding_items,
         "publication_acknowledged_funders": pub_funders, "evidence_refs": evidence_refs,
-        "active_count": None if funding_records is None else len(active_grants),
+        "active_count": None if coverage in {"not_searched", "partial"} else len(active_grants),
         "historical_count": len(historical_grants), "non_grant_count": len(non_grant_support),
         "has_any_funding": bool(timeline or site_funding_items or pub_funders),
     }
@@ -811,6 +1173,7 @@ def build_lab_summary_assessment(
     funding_records: list[dict] | None = None,
     current_year: int | None = None,
     as_of: str | None = None,
+    funding_search_log: list[dict] | None = None,
 ) -> dict:
     """Assess public evidence coverage. Research quality and personal fit are outside scope."""
     if current_year is None:
@@ -857,7 +1220,7 @@ def build_lab_summary_assessment(
     )
 
     messages = {
-        "confirmed_opening": "Confirmed role-specific opening.",
+        "confirmed_opening": "Role-specific notice. Check current availability.",
         "likely_opening": "Possible opening. Confirm current availability and funding.",
         "unknown": "Conflicting or insufficient recruitment evidence.",
         "generic_recruitment": "General invitation to contact the group.",
@@ -868,14 +1231,16 @@ def build_lab_summary_assessment(
     overall = position_signals.get("overall_position_signal")
     if overall not in messages:
         overall = next((s for s in messages if any(item.get("signal_strength") == s for item in signals)), "none")
-    matching_refs = [r for item in signals if item.get("signal_strength") == overall for r in item["evidence_refs"]]
+    matching_refs = [r for item in signals for r in item["evidence_refs"]]
+    accepting = any(s.get("application_status") == "accepting" for s in signals)
     confidences = {"confirmed_opening": "high", "likely_opening": "medium",
                    "closed_or_past": "medium", "generic_recruitment": "low"}
     dimension(
-        "position_availability", "Recruitment signals across all roles.", messages[overall],
-        confidences.get(overall, "unknown"),
-        "assessed" if overall == "confirmed_opening" else ("partial" if matching_refs else "unavailable"),
-        matching_refs, [] if overall == "confirmed_opening" else ["No current opening confirmed."],
+        "position_availability", "Recruitment signals across all roles.",
+        position_signals.get("summary") or messages[overall],
+        "medium" if overall == "confirmed_opening" and not accepting else confidences.get(overall, "unknown"),
+        "assessed" if accepting else ("partial" if matching_refs else "unavailable"),
+        matching_refs, [] if accepting else ["Current acceptance of applications is unverified."],
     )
 
     trajectory = extract_publication_trajectory(curated, pi_name, current_year, themes)
@@ -916,26 +1281,16 @@ def build_lab_summary_assessment(
         methods["evidence_refs"], [] if internal else ["Ask which capabilities are available to new group members."],
     )
 
-    funds = build_funding_summary(site_evidence, curated, funding_records, current_year, as_of)
+    funds = build_funding_summary(site_evidence, curated, funding_records, current_year, as_of, funding_search_log, lab_id=lab_id)
     active = funds["active_count"]
-    if active:
-        funding_text = f"{active} active award(s) associated with the group."
-    elif funds["coverage"] == "not_searched":
-        funding_text = "External award coverage unknown."
-    elif funds["coverage"] == "no_results":
-        funding_text = "No award returned in the supplied search."
-    else:
-        funding_text = "No active award verified in the provided records."
-    if funds["non_grant_count"]:
-        funding_text += f" {funds['non_grant_count']} institutional or other support record(s)."
-    if funds["unknown_grants"]:
-        funding_text += f" {len(funds['unknown_grants'])} award record(s) need review."
+    funding_text = funds["summary"]
     sources = [{"source_url": url, "record_ids": row["record_ids"]}
                for row in funds["timeline"] for url in row["source_urls"]]
     dimension(
         "funding_indicators", "Documented award periods, roles and other support.", funding_text,
         "medium" if active else ("low" if funds["has_any_funding"] else "unknown"),
-        "assessed" if active else ("partial" if funds["has_any_funding"] else "unavailable"),
+        "assessed" if active and funds["search_coverage"] == "complete"
+        else ("partial" if funds["has_any_funding"] or funds["sources"] else "unavailable"),
         funds["evidence_refs"], ["Project support alone cannot establish a hiring budget."],
         funding_sources=sources,
     )
@@ -1072,16 +1427,11 @@ def _build_publication_overview(candidate: dict, theme_name: str) -> dict:
         overview["key_finding"] = _extract_finding(abstract, sentences)
         overview["research_question"] = _extract_question(abstract, sentences)
         overview["methods"] = _extract_methods(abstract, sentences)
-    else:
-        overview["one_line"] = candidate.get("title", "Untitled")
-    if theme_name:
-        overview["significance"] = f"Relates to lab theme: {theme_name}"
-    elif is_valid:
-        rationale = candidate.get("match_rationale", "")
-        if rationale:
-            overview["significance"] = rationale[:250].strip()
-        elif overview.get("key_finding"):
-            overview["significance"] = ("Evidence supports this paper as a research-relevant recent contribution: " + overview["key_finding"])[:250].strip()
+        # Match rationale describes attribution, not the scientific finding.
+        if theme_name:
+            overview["significance"] = theme_name
+        elif overview["key_finding"]:
+            overview["significance"] = overview["key_finding"]
     return overview
 
 
@@ -1113,143 +1463,110 @@ def _extract_methods(abstract: str, sentences: list[str]) -> str:
     return ""
 
 
-def _score_candidate(
-    c: dict,
-    theme_name: str,
-    themes_covered: set[str],
-    current_year: int,
-    recent_years: int,
-) -> float:
-    title = c.get("title", "")
-    abstract = c.get("abstract", "")
-    year = c.get("year") or 0
-    match_tier = c.get("match_tier", "")
-    pub_type = c.get("publication_type", "")
-    is_valid_abstract = _has_valid_abstract(c)
-    is_review = _is_review_or_non_original(title, abstract)
-    is_erratum = _is_erratum_or_correction(title, abstract)
-
-    if is_erratum:
-        return -1.0
-
-    score = 0.0
-
-    if match_tier == "confirmed":
-        score += 3.0
-    elif match_tier == "likely":
-        score += 1.0
-
-    if c.get("lab_contribution") in {"led", "co_led"}:
-        score += 1.0
-
-    if pub_type == "peer_reviewed":
-        score += 2.0
-    elif pub_type == "preprint":
-        score += 0.5
-
-    if is_review:
-        score -= 5.0
-
-    if year >= current_year - recent_years:
-        score += 1.0
+def _publication_item(c: dict, theme: str, review: dict) -> dict:
+    """Separate available material, actual reading, and what the summary documents."""
+    abstract = (c.get("abstract") or c.get("abstract_excerpt") or "").strip()
+    has_text = bool(abstract and abstract.casefold().rstrip(".") != c["title"].strip().casefold().rstrip("."))
+    kind = review.get("article_kind", "unknown")
+    # Length or sentence structure cannot certify a complete abstract, or that anyone read it.
+    access = review.get("access_level", "abstract_excerpt" if has_text else "metadata_only")
+    read = review.get("reading_level", "unreviewed")
+    if review:
+        overview = {key: review.get("publication_overview", {}).get(key, "").strip()
+                    for key in ("one_line", *_READING["overview_fields"](kind), "limitations")}
     else:
-        score -= 10.0
-
-    if is_valid_abstract:
-        score += 3.0
-
-    if theme_name and theme_name not in themes_covered:
-        score += 1.5
-
-    if is_review and score < 0:
-        score = max(score, -8.0)
-
-    return score
+        overview = _build_publication_overview(c, theme)
+    # The v2 evidence_level names the source family. It never attests a full reading.
+    source = read if review else access
+    level = {"abstract_excerpt": "abstract", "partial_text": "full_text"}.get(source, source)
+    url = review.get("source_url")
+    if not url and level == "abstract":
+        url = c.get("abstract_source_url")
+    url = url or c.get("source_url") or ("https://doi.org/" + c["doi"] if c.get("doi") else "")
+    item = {
+        "candidate_id": c["candidate_id"], "title": c["title"], "year": c.get("year"),
+        "venue": c.get("venue", ""), "publication_type": c.get("publication_type", "unknown"),
+        "match_tier": c.get("match_tier", "unknown"), "theme": theme, "article_kind": kind,
+        "access_level": access, "reading_level": read, "evidence_level": level,
+        "summary_source": {"type": level, "source_url": url,
+                           "retrieval_status": "available" if level != "metadata_only" else "unavailable"},
+        "publication_overview": overview,
+        "evidence_refs": [f"pub:{c['candidate_id']}"],
+    }
+    for field in ("research_stage", "lab_contribution", "author_position", "corresponding_author",
+                  "co_corresponding_author", "preprint_date", "preprint_doi", "pi_is_senior_author",
+                  "work_id", "doi", "authors"):
+        if field in c:
+            item[field] = c[field]
+    for field in ("selection_reason", "locator", "selected"):
+        if field in review:
+            item[field] = review[field]
+    _READING["describe_fields"](item)
+    return item
 
 
 def build_important_publications(
     curated: dict,
     themes: dict,
-    max_items: int = 6,
+    max_items: int | None = 6,
     recent_years: int = 5,
     current_year: int | None = None,
+    paper_reviews=(),
 ) -> list[dict]:
+    """Apply explicit choices first and fill remaining display slots with suggestions."""
+    if max_items is not None and (type(max_items) is not int or max_items < 0):
+        raise ValueError("representative_count must be a nonnegative integer or null")
     if current_year is None:
         current_year = datetime.now().year
-    curated_items = curated.get("candidates", curated.get("publications", []))
-    theme_by_pub: dict[int, str] = {}
-    for t in themes.get("themes", themes.get("research_themes", [])):
-        for pid in t.get("supporting_publications", []):
-            if isinstance(pid, int) and pid not in theme_by_pub:
-                theme_by_pub[pid] = t.get("theme", t.get("name", ""))
+    current = [c for c in curated_list(curated) if _current_paper(c)]
+    reviews = _READING["index_reviews"](paper_reviews, current, _REVIEW["plain"])
+    topics = {}
+    for theme in themes.get("themes", themes.get("research_themes", [])):
+        for pid in theme.get("supporting_publications", []):
+            topics.setdefault(pid, set()).add(theme.get("theme") or theme.get("name") or "")
 
-    eligible: list[tuple[int, dict]] = []
-    for idx, c in enumerate(curated_items):
-        cid = c.get("candidate_id", idx + 1)
-        if not _current_paper(c):
+    remaining = []
+    for c in current:
+        review = reviews.get(c.get("work_id"), {})
+        explicit = review.get("selected")
+        if explicit is False:
             continue
-        title = c.get("title", "")
-        abstract = c.get("abstract", "")
-        if _is_erratum_or_correction(title, abstract):
+        year = c.get("year")
+        if (type(year) is not int or year > current_year or _is_erratum_or_correction(c["title"])):
+            if explicit:
+                raise ValueError("dossier_review.json: check selected paper year or correction status")
             continue
-        if not isinstance(c.get("year"), int) or not current_year - recent_years <= c["year"] <= current_year:
+        if not explicit and year < current_year - recent_years:
             continue
-        eligible.append((cid, c))
+        # Keywords guide automatic suggestions only. A review determines the article type.
+        kind = review.get("article_kind", "unknown")
+        secondary = kind in ("viewpoint", "review") or (
+            kind == "unknown" and _is_review_or_non_original(c["title"]))
+        depth = _READING["LEVELS"].index(review["reading_level"]) if review else 0
+        confidence = (c.get("match_tier") == "confirmed", depth, not secondary,
+                      _has_valid_abstract(c), c.get("publication_type") == "peer_reviewed")
+        stable_id = c.get("work_id") or c.get("doi") or c["title"]
+        remaining.append((c, review, confidence, stable_id))
 
-    results: list[dict] = []
-    themes_covered: set[str] = set()
-    remaining = list(eligible)
-    while remaining and len(results) < max_items:
-        best_idx = -1
-        best_score = -1.0
-        best_key: tuple[float, int, int] = (-1.0, -1, 0)
-        for i, (cid, c) in enumerate(remaining):
-            theme_name = theme_by_pub.get(cid, "")
-            score = _score_candidate(c, theme_name, themes_covered, current_year, recent_years)
-            if score < 0:
-                continue
-            year_val = c.get("year") if isinstance(c.get("year"), int) else 0
-            key = (score, year_val, -cid)
-            if best_idx == -1 or key > best_key:
-                best_idx = i
-                best_score = score
-                best_key = key
-        if best_idx == -1 or best_score < 0:
+    results, covered, roles = [], set(), set()
+    while remaining:
+        def priority(row):
+            c, review, confidence, stable_id = row
+            role = c.get("lab_contribution")
+            return (review.get("selected") is True,
+                    bool(topics.get(c["candidate_id"], set()) - covered),
+                    role in _CURRENT_ROLES and role not in roles, *confidence, c["year"], stable_id)
+
+        best = max(remaining, key=priority)
+        c, review, _, _ = best
+        if max_items is not None and len(results) >= max_items and not review.get("selected"):
             break
-        cid, c = remaining.pop(best_idx)
-        theme_name = theme_by_pub.get(cid, "")
-        overview = _build_publication_overview(c, theme_name)
-        evidence_level = "abstract" if _has_valid_abstract(c) else "metadata_only"
-        item = {
-            "candidate_id": cid,
-            "title": c.get("title", "Untitled"),
-            "year": c.get("year"),
-            "venue": c.get("venue", ""),
-            "publication_type": c.get("publication_type", "unknown"),
-            "match_tier": c.get("match_tier", "unknown"),
-            "theme": theme_name,
-            "evidence_level": evidence_level,
-            "summary_source": {
-                "type": evidence_level,
-                "source_url": c.get("source_url", ""),
-                "retrieval_status": "available" if evidence_level == "abstract" else "unavailable",
-            },
-            "publication_overview": overview,
-            "evidence_refs": [f"pub:{cid}"],
-        }
-        for field in ("research_stage", "lab_contribution", "author_position", "corresponding_author",
-                      "co_corresponding_author", "preprint_date", "preprint_doi", "pi_is_senior_author",
-                      "work_id", "doi", "authors"):
-            if field in c:
-                item[field] = c[field]
-        missing = [k for k in ("research_question", "key_finding", "methods", "significance") if not overview.get(k)]
-        if missing:
-            item["evidence_gaps"] = missing
-            item["repair_hint"] = "Check the abstract or open text before reporting missing details."
-        results.append(item)
-        if theme_name:
-            themes_covered.add(theme_name)
-
+        remaining.remove(best)
+        names = topics.get(c["candidate_id"], set())
+        theme = min(names - covered or names, default="")
+        results.append(_publication_item(c, theme, review))
+        covered.update(names)
+        roles.add(c.get("lab_contribution"))
     return results
 
 
@@ -1271,18 +1588,19 @@ def enrich_important_publications_with_full_text(
         item = dict(pub)
         cid = item.get("candidate_id")
         record = records_by_id.get(cid)
-        if record:
+        if record and item.get("reading_level", "unreviewed") == "unreviewed":
             text = record.get("text", "")
+            item["reading_level"] = "unreviewed"
+            item["access_level"] = "full_text" if record.get("access_level") == "full_text" else "partial_text"
             item["evidence_level"] = "full_text"
             item["summary_source"] = {
                 "type": record.get("source_type", "full_text"),
                 "source_url": record.get("source_url", ""),
                 "retrieval_status": record.get("retrieval_status", "available"),
             }
-            if text and not _looks_fragmentary_text(text):
-                source_candidate = dict(item)
-                source_candidate["abstract"] = text
-                item["publication_overview"] = _build_publication_overview(source_candidate, item.get("theme", ""))
+            source_candidate = dict(item, abstract=text)
+            item["publication_overview"] = _build_publication_overview(source_candidate, item.get("theme", ""))
+            _READING["describe_fields"](item)
         else:
             level = item.get("evidence_level") or "metadata_only"
             item["evidence_level"] = level
@@ -1310,6 +1628,10 @@ def build_lab_profile(
     funding_records: list[dict] | None = None,
     current_year: int | None = None,
     as_of: str | None = None,
+    funding_search_log: list[dict] | None = None,
+    paper_reviews=(),
+    representative_count: int | None = 6,
+    report_language: str = "en",
 ) -> dict:
     if current_year is None:
         current_year = datetime.now().year
@@ -1337,24 +1659,27 @@ def build_lab_profile(
         research_themes.append({"theme": name, "description": t.get("description", ""),
                                 "confidence": t.get("confidence", "medium"), "evidence_refs": refs})
 
-    important_publications = build_important_publications(curated, themes, current_year=current_year)
+    important_publications = build_important_publications(
+        curated, themes, max_items=representative_count, current_year=current_year, paper_reviews=paper_reviews,
+    )
     pi_details = extract_pi_details(site_evidence)
     research_summary = extract_research_summary(site_evidence)
     team_summary = extract_team_summary(site_evidence)
     methods_and_models = extract_methods_and_models(site_evidence, curated)
     pub_trajectory = extract_publication_trajectory(curated, pi_name, current_year, themes)
-    funding_summary = build_funding_summary(site_evidence, curated, funding_records, current_year, as_of)
+    funding_summary = build_funding_summary(site_evidence, curated, funding_records, current_year, as_of, funding_search_log, lab_id=lab_id)
 
     weak_count = sum(1 for ev in site_evidence if ev.get("evidence_quality") in ("link_text_only", "none"))
     weak_ratio = round(weak_count / len(site_evidence), 2) if site_evidence else 0.0
 
     limitations = []
-    fi_dim = next((d for d in fit_assessment["dimensions"] if d["dimension"] == "funding_indicators"), None)
-    if fi_dim and fi_dim["status"] in ("unavailable", "partial"):
-        limitations.append("Active grant details or end dates could not be fully verified from available funding sources.")
+    if funding_summary["search_coverage"] != "complete":
+        limitations.append("Funding coverage is incomplete. Award counts cover only the records reviewed.")
+    if funding_summary["unknown_grants"]:
+        limitations.append("Some award records have unresolved dates, status or attribution.")
     generic_sigs = [s for s in position_signals.get("signals", []) if s["signal_strength"] == "generic_recruitment"]
     if generic_sigs:
-        limitations.append("One or more position signals are generic recruitment language, not confirmed openings.")
+        limitations.append("General invitations leave current vacancies unverified.")
     if not position_signals.get("signals"):
         limitations.append("No explicit open position posting was found on reviewed lab website pages.")
     ambig = themes.get("ambiguous_excluded_count", 0)
@@ -1381,6 +1706,7 @@ def build_lab_profile(
         "likely_publication_count": len(likely),
         "position_signal": position_signals.get("overall_position_signal", "none"),
         "postdoc_position_signal": position_signals.get("postdoc_position_signal", "none"),
+        "position_summary": position_signals.get("summary_zh" if report_language == "zh" else "summary", ""),
         "overall_assessment": fit_assessment.get("overall_assessment", "unknown"),
         "evidence_summary": {
             "site_evidence_count": len(site_evidence),
@@ -1394,8 +1720,16 @@ def build_lab_profile(
         "funding_summary": funding_summary,
         "limitations": limitations,
     }
-    if len(confirmed) + len(likely) >= 3 and len(important_publications) < 3:
-        profile["selection_gap"] = "Fewer than three eligible recent works after date and article-type filters."
+    total_works = len(confirmed) + len(likely)
+    if len(important_publications) < total_works:
+        profile["selection_gap"] = (
+            f"在 {total_works} 项可归属本组的成果中选取了 {len(important_publications)} 项。"
+            "按复核意见和近期主题选取，可能遗漏其他贡献。其余记录见论文目录。"
+            if report_language == "zh" else
+            f"{len(important_publications)} of {total_works} attributable works are highlighted. "
+            "The selection reflects review choices and recent themes. Other contributions may be missed. "
+            "See the publication record for the wider set."
+        )
         profile["limitations"].append(profile["selection_gap"])
     if research_summary:
         profile["research_summary"] = research_summary
@@ -1463,78 +1797,71 @@ def build_report(
         pi_line += f" ({lab_profile['pi_title']})"
     lines.append(pi_line + "\n")
     lines.append(f"## Institution: {institution}\n")
-    if lab_profile.get("pi_email"):
-        lines.append(f"Contact: {lab_profile['pi_email']}\n")
     if lab_profile.get("research_summary"):
         lines.append(f"{lab_profile['research_summary']}\n")
 
     lines.append(f"Evidence as of {lab_profile.get('as_of', 'unknown')}\n")
+    if lab_profile.get("brief"):
+        append_section("brief")
+    priority = lab_profile.get("section_order", [])
+    for key in priority:
+        if key in sections:
+            append_section(key)
+    if lab_profile.get("findings") and "findings" not in priority:
+        append_section("findings")
     append_section("coverage")
-    append_section("career")
-    append_section("trajectory")
+    for key in ("career", "trajectory"):
+        if key not in priority:
+            append_section(key)
     lines.append("## Research Themes\n")
     if lab_profile.get("research_themes"):
         lines.append(markdown_themes(lab_profile["research_themes"], sources))
 
-    lines.append("## Important Recent Publications (Last 3-5 Years)\n")
+    language = lab_profile.get("report_language", "en")
+    zh = language.startswith("zh")
+    lines.append("## Important Recent Publications\n")
     important = lab_profile.get("important_publications", [])
-    if important:
-        for pub in important:
-            pub_type = pub.get("publication_type", "unknown")
-            lines.append(f"- **{pub['title']}** ({pub.get('year', '?')}) [{pub_type}, {pub.get('match_tier', '?')}]")
-            source = pub.get("summary_source") or {}
-            lines.append("  - " + link(pub.get("evidence_level", "Source"), source.get("source_url")))
-            lines.append(f"  - Stage {pub.get('research_stage', 'unknown')} · Group contribution {pub.get('lab_contribution', 'unknown')}")
-            if pub.get("repair_hint"):
-                lines.append(f"  - Follow-up — {pub['repair_hint']}")
-            if pub.get("venue"):
-                lines.append(f"  - Venue: {pub['venue']}")
-            ov = pub.get("publication_overview", {})
-            if ov.get("one_line"):
-                lines.append(f"  - Overview: {ov['one_line']}")
-            no_abstract = not any([ov.get("research_question"), ov.get("key_finding"), ov.get("methods")])
-            rq = ov.get("research_question", "").strip() or "Not stated in available evidence."
-            lines.append(f"  - Research question: {rq}")
-            kf = ov.get("key_finding", "").strip() or "Not stated in available evidence."
-            lines.append(f"  - Key finding: {kf}")
-            mt = ov.get("methods", "").strip() or "Not stated in available evidence."
-            lines.append(f"  - Methods: {mt}")
-            sg = ov.get("significance", "").strip() or "Not stated in available evidence."
-            lines.append(f"  - Significance: {sg}")
-            if no_abstract:
-                lines.append("  - [Overview limited — no abstract available]")
-            if pub.get("theme"):
-                lines.append(f"  - Research theme: {pub['theme']}")
-            lines.append("")
-    else:
-        lines.append("No recent publications available.\n")
+    pub_types = {"peer_reviewed": "同行评议论文", "preprint": "预印本", "unknown": "发表状态未核实"}
+    tiers = {"confirmed": "归属已确认", "likely": "可能属于本组"}
+
+    def publication_label(pub):
+        status = pub.get("publication_type", "unknown")
+        tier = pub.get("match_tier", "unknown")
+        if zh:
+            return f"{pub_types.get(status, status)} · {tiers.get(tier, tier)}"
+        return f"{status.replace('_', ' ')} · {tier}"
+
+    for pub in important:
+        lines.append(f"- **{pub['title']}** ({pub.get('year', '?')}) [{publication_label(pub)}]")
+        source = pub.get("summary_source") or {}
+        lines.append("  - " + link("来源" if zh else "Source", source.get("source_url")))
+        if pub.get("venue"):
+            lines.append(f"  - {pub['venue']}")
+        for label, value in _READING["publication_rows"](pub, language):
+            lines.append(f"  - {label} — {value}")
+        lines.append("")
+    if not important:
+        lines.append("本次未选取代表作。\n" if zh else "No representative works selected.\n")
 
     lines.append("## Recent Publications\n")
-    confirmed = [c for c in curated_list(curated) if _current_paper(c) and c.get("match_tier") == "confirmed"]
-    likely = [c for c in curated_list(curated) if _current_paper(c) and c.get("match_tier") == "likely"]
+    current = [c for c in curated_list(curated) if _current_paper(c)]
     ambiguous = [c for c in curated_list(curated) if c.get("match_tier") == "ambiguous"]
-
-    peer_reviewed = [c for c in confirmed + likely if c.get("publication_type") == "peer_reviewed"]
-    preprints = [c for c in confirmed + likely if c.get("publication_type") == "preprint"]
-
-    if peer_reviewed:
-        lines.append("### Peer-reviewed\n")
-        for i, c in enumerate(peer_reviewed, 1):
-            venue = c.get("venue") or c.get("source_db", "")
-            lines.append(f"{i}. {link(c.get('title', 'Untitled'), c.get('source_url'))} ({c.get('year', '?')}, {venue}) [{c.get('match_tier', '?')}]\n")
-
-    if preprints:
-        lines.append("### Preprints\n")
-        for i, c in enumerate(preprints, 1):
-            lines.append(f"{i}. {link(c.get('title', 'Untitled'), c.get('source_url'))} ({c.get('year', '?')}, preprint) [{c.get('match_tier', '?')}]\n")
-
+    for i, c in enumerate(current, 1):
+        title = link(c.get("title", "Untitled"), c.get("source_url") or sources.get(f"pub:{c['candidate_id']}"))
+        lines.append(f"{i}. {title} ({c.get('year', '?')}) [{publication_label(c)}]\n")
+    if not current:
+        if lab_profile.get("publication_coverage") == "complete":
+            lines.append("在列明范围内未找到可归属本组的论文。" if zh else "No attributable records in the checked scope.")
+        else:
+            lines.append("检索范围不完整，本组成果待核实。" if zh else "Coverage incomplete. Group output remains unknown.")
     if ambiguous:
-        lines.append("### Excluded\n")
+        lines.append("### 归属待核实，未计入统计\n" if zh else "### Unresolved matches excluded from totals\n")
         for c in ambiguous:
-            lines.append(f"- {c.get('title', 'Untitled')} ({c.get('year', '?')}) — ambiguous match, excluded from research summaries\n")
+            lines.append(f"- {link(c.get('title', 'Untitled'), c.get('source_url'))} ({c.get('year', '?')})\n")
 
     for key in ("positions", "team", "methods", "funding"):
-        append_section(key)
+        if key not in priority:
+            append_section(key)
 
     lines.append("\n## Lab Summary Assessment\n")
     lines.append("| Dimension | Assessment | Confidence | Evidence |")
@@ -1550,6 +1877,8 @@ def build_report(
     for lim in lab_profile.get("limitations", []):
         lines.append(f"- {lim}\n")
 
+    if lab_profile.get("report_language") == "zh":
+        lines = [_FORMAT["localize"](s) for s in lines]
     return "\n".join(lines)
 
 
@@ -1589,6 +1918,9 @@ def build_audit(
     warnings = []
     repair_hints = []
 
+    for path in lab_profile.get("pending_review", []):
+        warnings.append(f"dossier_review.json {path} is stale. Omitted until rechecked.")
+        repair_hints.append("Recheck the changed source before updating its review stamp.")
     if not site_evidence:
         blocking.append("No site evidence found.")
     if not confirmed and not likely:
@@ -1613,33 +1945,38 @@ def build_audit(
     important = lab_profile.get("important_publications", [])
     year = int(str(lab_profile.get("as_of") or date.today().year)[:4])
     levels = {"full_text": 0, "abstract": 0, "metadata_only": 0}
+    reviewed = {level: 0 for level in (*_READING["LEVELS"], "unreviewed")}
+    available = {level: 0 for level in _READING["LEVELS"]}
     reviews = missing_overview_fields = 0
     outdated, corrections = [], []
     for pub in important:
         title = pub.get("title") or ""
         if _is_erratum_or_correction(title):
             corrections.append(title[:80])
-        if _is_review_or_non_original(title):
+        kind = pub.get("article_kind", "unknown")
+        if kind in ("review", "viewpoint") or (kind == "unknown" and _is_review_or_non_original(title)):
             reviews += 1
-        if isinstance(pub.get("year"), int) and not year - 5 <= pub["year"] <= year:
+        if (isinstance(pub.get("year"), int) and
+                (pub["year"] > year or (pub["year"] < year - 5 and not pub.get("selected")))):
             outdated.append(f"{title[:60]} ({pub['year']})")
         level = pub.get("evidence_level")
         if level in levels:
             levels[level] += 1
+        if pub.get("access_level") in available:
+            available[pub["access_level"]] += 1
+        if pub.get("reading_level") in reviewed:
+            reviewed[pub["reading_level"]] += 1
         overview = pub.get("publication_overview", {})
         missing_overview_fields += sum(
             not str(overview.get(field) or "").strip()
-            for field in ("research_question", "key_finding", "methods", "significance")
+            for field in _READING["overview_fields"](kind)
         )
-    if len(important) > 6:
-        warnings.append(f"important_publications has {len(important)} entries. Expected at most 6.")
-        repair_hints.append("Select up to six representative publications.")
     if corrections:
         warnings.append(f"Excluded article types in important_publications: {corrections}")
         repair_hints.append("Remove corrections, retractions, supplements and protocols.")
     if reviews > len(important) / 2:
         warnings.append(f"important_publications is review-heavy ({reviews}/{len(important)}).")
-        repair_hints.append("Prioritize original research over reviews in important_publications.")
+        repair_hints.append("Distinguish reviews and viewpoints from original contributions.")
     if outdated:
         warnings.append(f"Important publications outside the recent window: {outdated}")
         repair_hints.append("Check the publication years against the observation date.")
@@ -1673,6 +2010,8 @@ def build_audit(
             "important_publication_abstract_count": levels["abstract"],
             "important_publication_metadata_only_count": levels["metadata_only"],
             "important_publication_missing_overview_field_count": missing_overview_fields,
+            "important_publication_access_counts": available,
+            "important_publication_reading_counts": reviewed,
         },
         "blocking": blocking,
         "warnings": warnings,
@@ -1683,25 +2022,39 @@ def build_audit(
 def derive_profile(
     inp: dict, site_evidence: list[dict], curated: dict, pub_evidence: list[dict],
     themes: dict, *, as_of: str, discipline: dict | None, funding_records: list[dict] | None,
-    publication_audit: dict, plan: dict,
+    publication_audit: dict, plan: dict, review=None, funding_search_log=None,
 ) -> tuple[dict, dict, dict]:
     """Generate source-derived values for both synthesis and independent replay."""
     lab_id, lab_name = inp["lab_id"], inp["lab_name"]
     pi_name, institution, lab_url = inp["pi_name"], inp["institution"], inp["lab_url"]
     current_year = date.fromisoformat(as_of).year
+    language = inp.get("report_language", "en")
+    if language not in ("en", "zh"):
+        raise ValueError("report_language must be en or zh")
+    resolved = _REVIEW["resolve"](review, lab_id, as_of,
+        _REVIEW["catalog"](site_evidence, curated, funding_records) if review is not None else {}, curated)
     position_signals = build_position_signals(site_evidence, lab_id, as_of=as_of)
     fit_assessment = build_lab_summary_assessment(
         lab_id, themes, site_evidence, curated, position_signals,
         pi_name=pi_name, funding_records=funding_records, current_year=current_year, as_of=as_of,
+        funding_search_log=funding_search_log,
     )
     lab_profile = build_lab_profile(
         lab_id, lab_name, pi_name, institution, lab_url,
         themes, curated, position_signals, fit_assessment,
         site_evidence, pub_evidence,
+        paper_reviews=resolved["papers"], report_language=language, representative_count=inp.get("representative_count", 6),
         funding_records=funding_records, current_year=current_year, as_of=as_of,
+        funding_search_log=funding_search_log,
     )
     coverage = publication_audit.get("source_status", {}).get("coverage", "unverified")
+    priority = inp.get("section_order", [])
+    if (not isinstance(priority, list) or any(k not in _FORMAT["TOPICS"] for k in priority)
+            or len(set(priority)) != len(priority)):
+        raise ValueError("lab_summary_input.json: use unique section_order keys. See references/input.md.")
     lab_profile.update({
+        "theme_source": themes.get("theme_source", "unknown"),
+        "section_order": priority,
         "as_of": as_of,
         "pi_id": inp.get("pi_id") or inp.get("orcid"),
         "publication_window": plan.get("year_range"),
@@ -1715,8 +2068,13 @@ def derive_profile(
             "No current-group papers found in the checked sources." if coverage == "complete" else
             "Search coverage is incomplete. Current-group output is unknown."
         )
+    for dim in fit_assessment["dimensions"]:
+        if dim["dimension"] == "publication_profile":
+            dim["assessment"] += f" Attribution confidence only. Search coverage: {coverage}."
+            if coverage != "complete" and dim["status"] == "assessed":
+                dim["status"] = "partial"
     questions = []
-    if lab_profile["position_signal"] != "confirmed_opening":
+    if not any(s.get("application_status") == "accepting" for s in position_signals["signals"]):
         questions.append("Which positions are currently open, and what would fund them?")
     if not lab_profile["funding_summary"]["active_grants"] or lab_profile["funding_summary"]["unknown_grants"]:
         questions.append("Which awards or extensions currently support the proposed project?")
@@ -1726,7 +2084,11 @@ def derive_profile(
         questions.append("Which projects have started in the independent group?")
     if not lab_profile["team_summary"].get("alumni_destinations_known"):
         questions.append("What career paths have former trainees pursued?")
+    if language == "zh":
+        questions = [_FORMAT["ZH"].get(q, q) for q in questions]
+        lab_profile["limitations"] = [_FORMAT["ZH"].get(q, q) for q in lab_profile["limitations"]]
     lab_profile["follow_up_questions"] = questions
+    _REVIEW["integrate"](lab_profile, position_signals, resolved, language)
     return position_signals, fit_assessment, lab_profile
 
 
@@ -1785,6 +2147,8 @@ def main() -> int:
             inp, site_evidence, curated, pub_evidence, themes,
             as_of=inp.get("as_of") or date.today().isoformat(), discipline=discipline,
             funding_records=funding_records, publication_audit=publication_audit, plan=plan,
+            review=load("dossier_review.json", optional=True),
+            funding_search_log=load("funding_search_log.jsonl", optional=True),
         )
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         parser.error(f"Invalid profile evidence: {exc}")

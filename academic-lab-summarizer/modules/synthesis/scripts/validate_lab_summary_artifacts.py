@@ -10,6 +10,9 @@ import re
 import sys
 from pathlib import Path
 
+_HEADINGS = runpy.run_path(str(Path(__file__).with_name("dossier_sections.py")))["HEADINGS"]
+_FIELDS = runpy.run_path(str(Path(__file__).with_name("publication_reading.py")))["overview_fields"]
+
 SIGNAL_STRENGTHS = {
     "confirmed_opening", "likely_opening", "generic_recruitment",
     "closed_or_past", "none", "unknown",
@@ -169,21 +172,6 @@ def validate_lab_profile(data: dict, confirmed_ids: set[int], likely_ids: set[in
                 errors.append(f"lab_profile.json: theme '{theme.get('theme', '?')}': pub:{parsed[1]} not in confirmed/likely publications")
 
     important = data.get("important_publications", [])
-    confirmed_plus_likely = len(confirmed_ids) + len(likely_ids)
-    if confirmed_plus_likely >= 3 and len(important) < 3 and not data.get("selection_gap"):
-        errors.append(
-            f"lab_profile.json: important_publications has {len(important)} entries but expected at least 3 when enough publications exist"
-        )
-    if len(important) > 6:
-        errors.append(
-            f"lab_profile.json: important_publications has {len(important)} entries "
-            f"but max is 6 when confirmed+likely total is {confirmed_plus_likely}"
-        )
-    if confirmed_plus_likely > 6 and len(important) == confirmed_plus_likely:
-        errors.append(
-            f"lab_profile.json: important_publications count ({len(important)}) equals "
-            f"all confirmed/likely count ({confirmed_plus_likely}) — must be a selected subset"
-        )
     _ERRATUM_RE = re.compile(
         r"erratum|errata|correction|corrected|corrigendum|retraction|retracted|withdrawn|"
         r"additional file|supplementary material|supplemental file",
@@ -206,7 +194,7 @@ def validate_lab_profile(data: dict, confirmed_ids: set[int], likely_ids: set[in
         if not ov:
             errors.append(f"lab_profile.json: important_publications[{i}] missing publication_overview")
         else:
-            for field in ("research_question", "key_finding", "methods", "significance"):
+            for field in _FIELDS(pub.get("article_kind")):
                 if field not in ov:
                     errors.append(
                         f"lab_profile.json: important_publications[{i}] publication_overview missing '{field}'"
@@ -246,7 +234,7 @@ def validate_report(path: Path, errors: list[str]) -> str:
         "## Limitations",
     ]
     for section in required_sections:
-        if section not in text:
+        if section not in text and _HEADINGS.get(section, section) not in text:
             errors.append(f"report.md: missing required section '{section}'")
     return text
 
@@ -294,6 +282,12 @@ def check_package_files(folder, metadata, errors):
         errors.append("Missing validated artifact manifest")
         return
     manifest = load_json(source)
+    if (artifacts / "lab_profile.json").is_file():
+        snapshot = load_json(artifacts / "lab_profile.json")
+        if "brief" in snapshot:
+            for key in ("brief", "report_language"):
+                if metadata.get(key) != snapshot.get(key):
+                    errors.append(f"Report metadata mismatch: {key}")
     if manifest.get("overall_status") != metadata.get("status") or metadata.get("status") not in ("completed", "partial"):
         errors.append("Report status differs from the validated run")
     for key in ("lab_id", "as_of", "pi_id", "publication_window", "publication_coverage",
@@ -382,7 +376,7 @@ def resolve_path(base: Path, name: str, sample_names: bool) -> Path | None:
 
 
 def _check_derived_data(data: dict, report: str, errors: list[str]) -> None:
-    """Replay the bundled generator. Leave editorial prose and supported summaries editable."""
+    """Recompute claims from bound evidence and allow trailing editorial notes."""
     runner = runpy.run_path(str(Path(__file__).with_name("run_lab_profile_synthesis.py")))
     inputs = data["lab_summary_input.json"]
     website = data["lab_site_evidence.jsonl"]
@@ -407,8 +401,9 @@ def _check_derived_data(data: dict, report: str, errors: list[str]) -> None:
         inputs, website, papers, evidence, topics, as_of=observed,
         discipline=data.get("discipline_context.json"), funding_records=data.get("funding_records.jsonl"),
         publication_audit=data.get("publication_audit.json", {}), plan=data.get("publication_search_plan.json", {}),
+        review=data.get("dossier_review.json"), funding_search_log=data.get("funding_search_log.jsonl"),
     )
-    for key in ("signals", "as_of", "overall_position_signal", "postdoc_position_signal"):
+    for key in ("signals", "summary", "summary_zh", "as_of", "overall_position_signal", "postdoc_position_signal"):
         if signals.get(key) != expected_signals[key]:
             errors.append(f"position_signals.json: {key} differs from dated site evidence")
 
@@ -423,13 +418,16 @@ def _check_derived_data(data: dict, report: str, errors: list[str]) -> None:
                 errors.append(f"lab_summary_assessment.json: {name} {key} differs from evidence")
                 break
 
-    editable = {"limitations", "follow_up_questions", "important_publications"}
+    if assessment != expected_assessment:
+        errors.append("lab_summary_assessment.json differs from recomputed judgments")
+    editable = {"important_publications"}
     optional_fields = {"pi_title", "pi_email", "research_summary", "selection_gap"}
     for key in sorted((expected_profile.keys() | optional_fields) - editable):
         if (key in profile) != (key in expected_profile) or profile.get(key) != expected_profile.get(key):
             errors.append(f"lab_profile.json: {key} differs from source artifacts")
 
-    # Editors can enrich the overview or add sources. Keep the work, stage and theme intact.
+    if profile["important_publications"] != expected_profile["important_publications"]:
+        errors.append("lab_profile.json: reading details changed. Edit dossier_review.json and rebuild.")
     selected = {pub["candidate_id"]: pub for pub in expected_profile["important_publications"]}
     for pub in profile.get("important_publications", []):
         cid = pub["candidate_id"]
@@ -445,10 +443,16 @@ def _check_derived_data(data: dict, report: str, errors: list[str]) -> None:
     if selected:
         errors.append("lab_profile.json: missing selected important publications")
 
-    # Validate only the generated theme block. Leave the rest of the reviewed report intact.
+    generated = runner["build_report"](
+        inputs["lab_name"], inputs["pi_name"], inputs["institution"], papers, topics,
+        expected_signals, expected_assessment, expected_profile, website)
+    if not report.startswith(generated.rstrip()) or not (
+            report[len(generated.rstrip()):].startswith("\n") or report == generated.rstrip()):
+        errors.append("report.md: generated conclusions changed. Rebuild from reviewed inputs.")
+
     baseline = runner["markdown_themes"](expected_profile["research_themes"],
                                          runner["evidence_urls"](website, papers))
-    actual = re.findall(r"^## Research Themes[ \t]*\n(.*?)(?=^## |\Z)", report, re.M | re.S)
+    actual = re.findall(r"^## (?:Research Themes|研究主题)[ \t]*\n(.*?)(?=^## |\Z)", report, re.M | re.S)
     if len(actual) != 1 or actual[0].strip() != baseline.strip():
         errors.append("report.md: Research Themes differs from research_theme_profile.json. Run a full build.")
 
@@ -464,6 +468,7 @@ def validate_artifacts(artifact_dir: Path, sample_names: bool = False) -> list[s
     errors: list[str] = []
     data = {}
     optional = ("discipline_context.json", "funding_records.jsonl",
+                "dossier_review.json", "funding_search_log.jsonl",
                 "publication_audit.json", "publication_search_plan.json")
     try:
         for name in [*SAMPLE_NAME_MAP, *optional]:

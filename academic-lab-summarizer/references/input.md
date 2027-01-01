@@ -2,9 +2,9 @@
 
 ## Safe inputs
 
-Follow [Privacy before every request](../SKILL.md#privacy-before-every-request) before visiting the first URL. Use public information about the target only. Even a login, email or key explicitly approved for a lookup must stay out of inputs, logs and reports. When resuming, use a separate clean working copy if older material contains private data. Keep unrelated notes outside it.
+Follow [Privacy before every request](../SKILL.md#privacy-before-every-request) before visiting the first URL. Use public information about the target only. Never use a login, email or key for a lookup. When resuming, use a separate clean working copy if older material contains private data. Keep unrelated notes outside it.
 
-The offline checks reject common user or applicant fields, contact parameters, credentials and email addresses in queries. They cannot decide who a free-text name refers to or control an external tool. Inspect each request before sending it. If a source asks for personal data, skip it by default. Continue with public sources and explain the gap.
+The offline checks reject common user or applicant fields, contact parameters, credentials and email addresses in queries. They cannot decide who a free-text name refers to or control an external tool. Inspect each request before sending it. If a source asks for personal data, skip it. Continue with public sources and explain the gap.
 
 ## Identity
 
@@ -30,6 +30,11 @@ Create `<private workspace>/lab_summaries/<lab_id>/lab_summary_input.json`. Keep
 - Optional `year_range` contains two inclusive years in order. Default is the observation year and five earlier years. `extra_urls` lists scoped public pages. `pi_id` or `orcid` can record verified author identifiers.
 - Choose one or more [discipline IDs](disciplines/index.md). The general guide always applies. The separate boolean `biomedical_relevant` controls which databases must be checked.
 
+Optional `report_language` is `zh` or `en` (default). Choose the language of the current request.
+Optional `representative_count` defaults to six displayed works. Use a nonnegative integer or null for all eligible works. This is a presentation preference. Keep the remaining works in the record.
+
+For a short-context handoff save only clean source references and [open questions](review.md). Never save chat transcripts. If the inputs are incomplete, preserve the collected public observations first. New evidence, new source checks and changes to review files require a full rebuild.
+
 ## Recovery
 
 Use `python3 "$cli" "$out" --check` from [the workflow](../SKILL.md) at any point. It reports incomplete inputs first. A complete dry run builds a temporary report, validates it and discards it. It makes no web requests. A `READY` result describes file consistency. Review the underlying evidence even when every automated check passes.
@@ -51,3 +56,7 @@ Use `python3 "$cli" "$out" --check` from [the workflow](../SKILL.md) at any poin
 2. Put reviewed interpretations in `theme_review.json`. The [publication guide](../modules/publications/guide.md) gives the fields. Keep stable work IDs across renumbering. Do not repurpose a site evidence ID for another claim.
 3. Use `--finalize-only` for limited editorial changes to the existing Markdown, such as appending a note. This rechecks the existing snapshot and does not regenerate the analysis. Changes to source data, reviews or attributions require a full build.
 4. Keep `review-backups/`, reports and raw records private. The output package includes evidence. Verify that its observation date, sources and warnings describe this run before sharing.
+
+## Adapt the report
+
+Set optional `section_order` to bring selected sections immediately after the brief, for example `["funding", "positions"]`. Use each key at most once from `findings`, `positions`, `funding`, `career`, `trajectory`, `team`, `methods`. Keep the remaining evidence and limits available. Choose new topics through findings. The default order requires no setting.

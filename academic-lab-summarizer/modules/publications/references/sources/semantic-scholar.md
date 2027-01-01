@@ -14,7 +14,7 @@ https://api.semanticscholar.org/graph/v1
 
 Follow [Privacy before every request](../../../../SKILL.md#privacy-before-every-request). Use anonymous queries with public PI names or scholarly identifiers only. Never load a key from the environment.
 
-If identification or credentials are required, log `skipped` with a privacy reason, report unknown coverage and try public publisher pages. Any exception requires explicit current user approval for the exact value, Semantic Scholar, this task and purpose.
+Skip any source requiring credentials or contact information. Log a privacy skip and continue with other public evidence.
 
 ## Rate Limits
 

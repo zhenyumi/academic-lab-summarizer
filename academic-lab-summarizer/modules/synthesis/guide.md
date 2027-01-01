@@ -35,9 +35,9 @@ For changes, follow the [publication review steps](../publications/guide.md#4-bu
 
 ### Important papers
 
-Review up to six recent representative works. The window includes the observation year and preceding five calendar years. Prefer original, well-supported work across themes. Check for reviews, corrections, withdrawals, protocols and supplements. Explain a short selection with `selection_gap` when applicable. Other papers stay bibliographic.
+Select representative works for the research questions. Six is a display default. Record [reading levels and article-specific fields](../../references/review.md). The window includes the observation year and preceding five calendar years. Prefer original, well-supported work across themes. Check for reviews, corrections, withdrawals, protocols and supplements. Explain a short selection with `selection_gap` when applicable. Other papers stay bibliographic.
 
-Use verified open text for selected works when already available, otherwise a complete abstract. The scripts do not retrieve full text. Check `evidence_level` (`full_text`, `abstract` or `metadata_only`) and `summary_source` (`type`, `source_url`, `retrieval_status`). Read each extracted sentence. In `publication_overview`, keep `one_line`, `research_question`, `key_finding`, `methods` and `significance`. Leave unsupported fields empty, list their keys in `evidence_gaps` and give a specific `repair_hint`. With metadata alone, use the title as `one_line`, keep the question, finding and methods empty, and limit significance to a sourced theme connection.
+Use verified open text for selected works when already available, otherwise a complete abstract. The scripts do not retrieve full text. Record actual reading depth separately from the legacy summary evidence tier. Use thesis, author contribution and open questions for viewpoints and reviews. Check `evidence_level` (`full_text`, `abstract` or `metadata_only`) and `summary_source` (`type`, `source_url`, `retrieval_status`). Read each extracted sentence. In `publication_overview`, keep `one_line`, `research_question`, `key_finding`, `methods` and `significance`. Leave unsupported fields empty, list their keys in `evidence_gaps` and give a specific `repair_hint`. With metadata alone, use the title as `one_line`, keep the question, finding and methods empty, and limit significance to a sourced theme connection.
 
 ### Team, alumni and methods
 
@@ -49,7 +49,7 @@ Attach `methods` to current `research_direction`, `facility`, `pi_info` rows or 
 
 Read `position_signal` rows by role and requisition. Use the same `position_id` across updates and distinct IDs for jobs sharing a page. Preserve `posted_date`, `application_deadline`, `last_verified_date`, `application_method` and `funding_requirement`. Use full calendar dates only. Check closures, explicit negatives and expired deadlines before asserting availability. Review `classification_reason` and `prior_observations`.
 
-Only `confirmed_opening` supports a vacancy claim. Require an identified role, substantive recruitment evidence and either an unexpired deadline or an application route verified on `as_of`. “Open until filled” requires verification. Conditional funding and incomplete notices may be `likely_opening`. A generic invitation cannot confirm a role. `closed_or_past`, `unknown` and `none` mean different things. Keep the overall and postdoctoral signals separate.
+Treat legacy signals as triage only. Read the complete announcement. Use [notice review](../../references/review.md) for dated status. Never turn an original count into current availability. Require an identified role, substantive recruitment evidence and either an unexpired deadline or an application route verified on `as_of`. “Open until filled” requires verification. Conditional funding and incomplete notices may be `likely_opening`. A generic invitation cannot confirm a role. `closed_or_past`, `unknown` and `none` mean different things. Keep the overall and postdoctoral signals separate.
 
 ### Funding
 
@@ -62,4 +62,4 @@ Only `confirmed_opening` supports a vacancy claim. Require an identified role, s
 
 Review all six assessment dimensions, especially unavailable evidence. Explain at least two concrete limitations and include practical follow-up questions. Assess coverage without ranking groups or applicants.
 
-The full workflow generates and checks the synthesis audit automatically. For editorial notes on an already validated report, preserve the generated theme block and run `python3 "$cli" "$out" --finalize-only`. This mode rechecks existing artifacts. Changed evidence, scope, themes or attribution require a full build. Deliver the printed HTML and index paths with the coverage status and outstanding limitations.
+The full workflow generates and checks the synthesis audit automatically. For editorial notes on an already validated report, preserve the generated theme block and run `python3 "$cli" "$out" --finalize-only`. This mode rechecks existing artifacts. Changed evidence, scope, themes or attribution require a full build. After review use `--export-reader`. Inspect the isolated reader ZIP and privately return the requested reading files with limitations. Do not distribute the workspace index or raw package.

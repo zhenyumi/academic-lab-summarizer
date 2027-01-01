@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 try:
-    from privacy import check_workspace
+    from privacy import check_workspace, safe_public_url
 finally:
     sys.path.pop(0)
 
@@ -103,9 +103,9 @@ def report_dir_for_lab_summaries(lab_summaries_dir: Path, profile: dict[str, Any
         or profile.get("pi_name")
         or manifest.get("pi_name")
         or urlparse(profile.get("lab_url") or manifest.get("lab_url") or "").netloc
-        or lab_summaries_dir.name
+        or "lab-summary"
     )
-    task_id = f"{utc_timestamp()}-{slugify(str(label), lab_summaries_dir.name)}"
+    task_id = f"{utc_timestamp()}-{slugify(str(label))}"
     return reserve_task_dir(workspace / "reports" / "lab-summaries", task_id)
 
 
@@ -113,71 +113,76 @@ def relpath(path: Path, base: Path) -> str:
     return path.resolve().relative_to(base.resolve()).as_posix()
 
 
-def md_to_html(text: str) -> str:
-    """Very simple markdown-to-HTML for the report sections."""
-    lines = text.split("\n")
-    out: list[str] = []
-    in_table = False
-    in_list = False
-    for line in lines:
-        stripped = line.strip()
-        if not stripped:
-            if in_table:
-                continue
-            if in_list:
-                out.append("</ul>")
-                in_list = False
-            out.append("")
+# The report generator emits a small Markdown subset. Handle links before
+# formatting text so untrusted labels can never become tags or attributes.
+MD_LINK = re.compile(
+    r"\[(?P<label>(?:[^\[\]\n\\]|\\.|\[[^\[\]\n]*\])*)\]\("
+    r"(?:<(?P<angle>[^<>\s]+)>|(?P<plain>(?:[^\s<>()]|\([^\s<>()]*\))+))\)"
+    r"|<(?P<auto>https?://[^<>\s]+)>", re.I
+)
+
+
+def link_parts(match):
+    url = match["auto"] or match["angle"] or match["plain"]
+    return match["label"] or url, url
+
+
+def inline_html(text: str, render_ref=None) -> str:
+    def prose(s):
+        escaped = e(s.replace("&#124;", "|"))
+        escaped = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped)
+        if render_ref:
+            escaped = re.sub(r"\[((?:pub|site):\d+)\]", lambda m: render_ref(m[1]), escaped)
+        return escaped
+
+    result, start = [], 0
+    for match in MD_LINK.finditer(text):
+        label, url = link_parts(match)
+        result.append(prose(text[start:match.start()]))
+        if safe_public_url(url):
+            result.append(f'<a href="{e(url)}" rel="noreferrer">{e(label)}</a>')
+        elif match["label"]:
+            result.append(e(label))
+        start = match.end()
+    return "".join(result) + prose(text[start:])
+
+
+def md_to_html(text: str, render_ref=None) -> str:
+    out, block = [], ""
+    lines = text.splitlines()
+    for i, line in enumerate(lines + [""]):
+        line = line.strip()
+        target = ""
+        if line.startswith("|") and line.endswith("|"):
+            target = "table"
+        elif line.startswith(("- ", "* ")):
+            target = "ul"
+        elif re.match(r"^\d+\. ", line):
+            target = "ol"
+        if target != block:
+            if block:
+                out.append("</table></div>" if block == "table" else f"</{block}>")
+            if target:
+                out.append('<div class="table-scroll" tabindex="0"><table class="md-table">'
+                           if target == "table" else f"<{target}>")
+            block = target
+        if not line or re.fullmatch(r"\|[-\s|:]+\|", line):
             continue
-        if in_table and not stripped.startswith("|"):
-            out.append("</table>")
-            in_table = False
-        if stripped.startswith("# "):
-            if in_list:
-                out.append("</ul>")
-                in_list = False
-            out.append(f"<h1>{e(stripped[2:])}</h1>")
-            continue
-        if stripped.startswith("## "):
-            if in_list:
-                out.append("</ul>")
-                in_list = False
-            out.append(f"<h2>{e(stripped[3:])}</h2>")
-            continue
-        if stripped.startswith("### "):
-            if in_list:
-                out.append("</ul>")
-                in_list = False
-            out.append(f"<h3>{e(stripped[4:])}</h3>")
-            continue
-        if re.match(r"^\|[-\s|:]+\|$", stripped):
-            continue
-        if stripped.startswith("|") and stripped.endswith("|"):
-            if not in_table:
-                out.append('<table class="md-table">')
-                in_table = True
-            cells = [c.strip() for c in stripped.split("|")[1:-1]]
-            row = "".join(f"<td>{e(c)}</td>" for c in cells)
+        if block == "table":
+            heading = i + 1 < len(lines) and re.fullmatch(r"\|[-\s|:]+\|", lines[i + 1].strip())
+            tag = "th" if heading else "td"
+            cells = re.split(r"(?<!\\)\|", line[1:-1])
+            row = "".join(f"<{tag}>{inline_html(c.strip(), render_ref)}</{tag}>" for c in cells)
             out.append(f"<tr>{row}</tr>")
-            continue
-        if stripped.startswith("- ") or stripped.startswith("* "):
-            if not in_list:
-                out.append("<ul>")
-                in_list = True
-            item_text = e(stripped[2:])
-            item_text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", item_text)
-            out.append(f"<li>{item_text}</li>")
-            continue
-        if stripped == "---":
+        elif block in ("ul", "ol"):
+            out.append(f"<li>{inline_html(line.split(' ', 1)[1], render_ref)}</li>")
+        elif line == "---":
             out.append("<hr>")
-            continue
-        text_line = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", e(stripped))
-        text_line = re.sub(r"\[(pub:\d+|site:\d+)\]", r'<span class="ref">[\1]</span>', text_line)
-        out.append(f"<p>{text_line}</p>")
-    if in_table:
-        out.append("</table>")
-    if in_list:
-        out.append("</ul>")
+        elif match := re.match(r"^(#{1,3}) (.*)", line):
+            level = len(match[1])
+            out.append(f"<h{level}>{inline_html(match[2], render_ref)}</h{level}>")
+        else:
+            out.append(f"<p>{inline_html(line, render_ref)}</p>")
     return "\n".join(out)
 
 
@@ -359,29 +364,6 @@ a {
 a:hover { color: var(--accent-hover); text-decoration: underline; }
 a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
 
-.stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: var(--space-4);
-  padding: var(--space-5) 0;
-  margin-bottom: var(--space-8);
-  border-bottom: 1px solid var(--border);
-}
-.stat { display: flex; flex-direction: column; gap: 2px; }
-.stat-value {
-  font-size: var(--text-xl);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  color: var(--ink);
-}
-.stat-label {
-  font-size: var(--text-xs);
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
 .muted { color: var(--muted); }
 
 .status {
@@ -417,7 +399,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-
 
 section {
   margin-bottom: var(--space-10);
-  scroll-margin-top: calc(var(--nav-height) + var(--space-4));
+  scroll-margin-top: 64px;
 }
 section h2 {
   font-size: var(--text-xl);
@@ -619,7 +601,7 @@ section h2 {
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   margin-bottom: var(--space-1);
   transition: border-color 200ms, background 200ms;
-  scroll-margin-top: calc(var(--nav-height) + var(--space-4));
+  scroll-margin-top: 64px;
 }
 .evidence-item:target {
   border-left-color: var(--accent);
@@ -711,9 +693,29 @@ details > .details-content { padding: var(--space-2) 0 var(--space-2) var(--spac
 .report-body p { margin: var(--space-2) 0; }
 .report-body ul { margin: var(--space-2) 0; padding-left: var(--space-5); }
 
+body { overflow-wrap: break-word; overflow-wrap: anywhere; }
+:lang(zh) { line-height: 1.75; }
+header, main { max-width: 64rem; margin-inline: auto; }
+.pub-title, .nav-links, .card { min-width: 0; }
+.pub-card-header, .evidence-item-header { flex-wrap: wrap; }
+.pub-title { flex: 1 1 65%; }
+.table-scroll { overflow-x: auto; max-width: 100%; }
+.table-scroll table { min-width: 36rem; }
+.brief { margin-bottom: var(--space-6); }
+.brief dl { margin: 0; }
+.brief div { display: grid; grid-template-columns: minmax(8rem, 22%) 1fr; gap: var(--space-3);
+  border-bottom: 1px solid var(--border); padding-block: var(--space-3); }
+.brief dt { color: var(--accent); font-weight: 650; }
+.brief dd { margin: 0; }
+.brief h2 { margin-bottom: var(--space-1); }
+main a, header a { text-underline-offset: .18em; text-decoration: underline; }
+
 @media (max-width: 640px) {
+  .brief div { grid-template-columns: 1fr; gap: 2px; }
+  .pub-card, .card, .limitations { padding: var(--space-3); }
+  details > .details-content { padding-left: 0; }
   header, main { padding: var(--space-4); }
-  .stats { gap: var(--space-3); }
+
   .audit-section { grid-template-columns: 1fr; }
   .sticky-nav { padding: 0 var(--space-3); }
   header h1 { font-size: var(--text-xl); }
@@ -757,7 +759,11 @@ details > .details-content { padding: var(--space-2) 0 var(--space-2) var(--spac
   main { padding: var(--space-4) 0; max-width: none; }
   a { color: oklch(10% 0 0); text-decoration: underline; }
   .status, .fit-badge, .confidence { border: 1px solid oklch(60% 0 0); }
-  section { scroll-margin-top: 0; break-inside: avoid; margin-bottom: var(--space-6); }
+  .table-scroll { overflow: visible; }
+  .table-scroll table { min-width: 0; table-layout: fixed; }
+  .md-table th, .md-table td { padding: 4px; font-size: 9pt; }
+  details::details-content { content-visibility: visible; }
+  section { scroll-margin-top: 0; margin-bottom: var(--space-6); }
   section h2 { break-after: avoid; }
   .card { break-inside: avoid; border: 1px solid oklch(80% 0 0); background: none; }
   .pub-card { break-inside: avoid; background: none; border: 1px solid oklch(80% 0 0); border-left-color: oklch(70% 0 0); }
@@ -801,6 +807,7 @@ def render_html(
     pi_name: str = "",
     curated_map: dict[str, dict[str, Any]] | None = None,
     checked_artifacts: dict[str, str] | None = None,
+    reader: bool = False,
 ) -> str:
     _site_ev = site_ev_map or {}
     _pub_ev = pub_ev_map or {}
@@ -811,7 +818,20 @@ def render_html(
     pi_name_resolved = pi_name or profile.get("pi_name", manifest.get("pi_name", ""))
 
     shared = runpy.run_path(str(Path(__file__).with_name("dossier_sections.py")))
-    web_url = shared["web_url"]
+    def web_url(url):
+        return url if safe_public_url(url) else ""
+
+    zh = profile.get("report_language") == "zh"
+    def tr(english, chinese):
+        return chinese if zh else english
+
+    def status(value):
+        labels = {"unknown": "未核实", "confirmed": "已确认", "likely": "可能匹配", "partial": "部分核实",
+                  "low": "低", "medium": "中", "high": "高", "available": "可访问", "unavailable": "未获取",
+                  "unverified": "未核实", "complete": "完整", "assessed": "已评估", "peer_reviewed": "同行评审",
+                  "preprint": "预印本", "completed": "完成", "pass": "通过", "fail": "失败"}
+        return e(labels.get(value, value) if zh else value)
+
     pi_full = " ".join(pi_name_resolved.casefold().split())
 
     def format_authors(authors: list[str] | None) -> str:
@@ -827,13 +847,8 @@ def render_html(
     pi_name = pi_name_resolved
     institution = profile.get("institution", manifest.get("institution", ""))
     lab_url = web_url(profile.get("lab_url", manifest.get("lab_url", "")))
-    overall_assessment = profile.get("overall_assessment", "unknown")
-    position_signal = profile.get("position_signal", "unknown")
     themes = profile.get("research_themes", [])
     limitations = profile.get("limitations", [])
-    evidence_summary = profile.get("evidence_summary", {})
-    overall_status = manifest.get("overall_status", "unknown")
-    report_html = md_to_html(report_md) if report_md else "<p>No report available.</p>"
 
     def render_ref(ref_str: str) -> str:
         display = e(ref_str)
@@ -850,19 +865,28 @@ def render_html(
     def render_refs(refs: list[str]) -> str:
         return " ".join(render_ref(r) for r in refs)
 
+    report_html = md_to_html(report_md, render_ref)
+    brief_html = "".join(
+        f'<div><dt>{e(item["label"])}</dt><dd>{inline_html(item["text"])} '
+        f'{render_refs(item.get("evidence_refs", []))}</dd></div>'
+        for item in profile.get("brief", [])
+    )
     themes_html = ""
     for t in themes:
+        if not t.get("evidence_refs") or "pending review" in t.get("theme", "").casefold():
+            continue
         conf = t.get("confidence", "unknown")
         refs_str = render_refs(t.get("evidence_refs", []))
         desc = t.get("description", "")
-        desc_html = f'<div class="theme-description">{e(desc)}</div>' if desc else ""
+        desc_html = f'<div class="theme-description">{inline_html(desc)}</div>' if desc else ""
         themes_html += f"""
         <div class="theme">
-          <div><span class="theme-title">{e(t.get("theme", ""))}</span><span class="confidence {e(conf)}">{e(conf)}</span></div>
+          <div><span class="theme-title">{e(t.get("theme", ""))}</span><span class="confidence {e(conf)}">{status(conf)}</span></div>
           {desc_html}
           <div class="theme-detail">{refs_str}</div>
         </div>"""
 
+    rows_for_pub = None
     important_pubs_html = ""
     for i, pub in enumerate(profile.get("important_publications", []), 1):
         refs_str = render_refs(pub.get("evidence_refs", []))
@@ -873,28 +897,28 @@ def render_html(
         source_type = summary_source.get("type", evidence_level)
         retrieval_status = summary_source.get("retrieval_status", "unknown")
         source_url = web_url(summary_source.get("source_url", ""))
-        source_html = f'{e(source_type)} (<a href="{e(source_url)}" target="_blank" rel="noopener">open</a>)' if source_url else e(source_type)
-        evidence_meta_html = (
-            f'<div class="pub-evidence-level">Evidence: {e(evidence_label)} | '
-            f'Source: {source_html} | {e(retrieval_status)}</div>'
+        source_html = (f'<a href="{e(source_url)}" rel="noreferrer">{tr("open", "查看")}</a>'
+                       if source_url else "")
+        if "reading_level" in pub:
+            if rows_for_pub is None:
+                rows_for_pub = runpy.run_path(str(Path(__file__).with_name("publication_reading.py")))["publication_rows"]
+            rows = rows_for_pub(pub, "zh" if zh else "en")
+            evidence_meta_html = source_html
+        else:
+            rows = [(label, ov.get(key)) for key, label in (
+                ("one_line", tr("Overview", "概述")), ("research_question", tr("Research Question", "研究问题")),
+                ("key_finding", tr("Key Finding", "主要发现")), ("methods", tr("Methods", "方法")),
+                ("significance", tr("Significance", "意义")))]
+            evidence_meta_html = (
+                f'<div class="pub-evidence-level">{tr("Evidence", "材料")}: {e(evidence_label)} | '
+                f'{tr("Source", "来源")}: {e(source_type)} {source_html} | {status(retrieval_status)}</div>'
+            )
+        ov_fields = "".join(
+            f'<div class="pub-field"><div class="pub-field-label">{e(label)}</div>'
+            f'<div class="pub-field-value">{inline_html(str(val))}</div></div>'
+            for label, val in rows if val
         )
-        overview_line = f'<div class="pub-one-line">{e(ov.get("one_line", ""))}</div>' if ov.get("one_line") else ""
-        ov_fields = ""
-        no_abstract = not any([ov.get("research_question"), ov.get("key_finding"), ov.get("methods")])
-        for field_key, label in [
-            ("research_question", "Research Question"),
-            ("key_finding", "Key Finding"),
-            ("methods", "Methods"),
-            ("significance", "Significance"),
-        ]:
-            val = ov.get(field_key, "").strip()
-            if not val:
-                val = "Not stated in available evidence."
-            ov_fields += f'<div class="pub-field"><div class="pub-field-label">{e(label)}</div><div class="pub-field-value">{e(val)}</div></div>'
         ov_detail_html = f'<div class="pub-overview">{ov_fields}</div>' if ov_fields else ""
-        limited_html = '<div class="pub-overview-limited">[Overview limited: no abstract available]</div>' if no_abstract else ""
-        if pub.get("repair_hint"):
-            limited_html += f'<div class="muted">{e(pub["repair_hint"])}</div>'
         doi_key = (pub.get("doi") or "").lower()
         cid = pub.get("candidate_id") or pub.get("curated_id")
         curated_rec = _curated_map.get(doi_key) if doi_key else None
@@ -912,16 +936,14 @@ def render_html(
             <span class="pub-year-badge">{e(pub.get("year", "?"))}</span>
           </div>
           {authors_html}
-          <div class="pub-meta">{e(venue_val)} | {e(pub.get("publication_type", ""))} | {e(pub.get("match_tier", ""))}{" | theme: " + e(pub["theme"]) if pub.get("theme") else ""}</div>
-          <div class="pub-meta">Stage {e(pub.get("research_stage", "unknown"))} · Group contribution {e(pub.get("lab_contribution", "unknown"))} · Author position {e(pub.get("author_position", "unknown"))}</div>
+          <div class="pub-meta">{e(venue_val)} · {status(pub.get("publication_type", ""))} · {status(pub.get("match_tier", ""))}</div>
           {evidence_meta_html}
-          {overview_line}{ov_detail_html}{limited_html}
+          {ov_detail_html}
           <div class="pub-refs">{refs_str}</div>
         </div>"""
-    if not important_pubs_html:
-        important_pubs_html = '<p class="muted">No important recent publications available.</p>'
+    if profile.get("selection_gap"):
+        important_pubs_html += f'<p class="muted">{e(profile["selection_gap"])}</p>'
 
-    confirmed_count = len(_all_pubs)
     all_pubs_html = ""
     if _all_pubs:
         items_html = ""
@@ -932,12 +954,15 @@ def render_html(
             doi = pub.get("doi", "")
             authors = pub.get("authors")
             authors_line = f' <span class="all-pubs-authors">{format_authors(authors)}</span>' if authors else ""
-            doi_link = f' <a class="all-pubs-doi" href="https://doi.org/{e(doi)}">{e(doi)}</a>' if doi else ""
+            target = web_url(pub.get("source_url", "")) or (web_url(f"https://doi.org/{doi}") if doi else "")
+            if target:
+                title = f'<a href="{e(target)}" rel="noreferrer">{title}</a>'
+            tier = status(pub.get("match_tier", "unknown"))
             venue_part = f' <span class="all-pubs-venue">{e(venue)}</span>' if venue else ""
-            items_html += f'<div class="all-pubs-item"><span class="all-pubs-year">{year}</span>{title}{authors_line}{venue_part}{doi_link}</div>'
+            items_html += f'<div class="all-pubs-item"><span class="all-pubs-year">{year}</span>{title}{authors_line}{venue_part} · {tier}</div>'
         all_pubs_html = f"""
     <details id="all-publications">
-      <summary>Show all {e(confirmed_count)} confirmed/likely publications</summary>
+      <summary>{tr("Current group matches, confirmed or likely", "本组已确认或可能匹配的论文")} ({len(_all_pubs)})</summary>
       <div class="details-content">{items_html}
       </div>
     </details>"""
@@ -945,23 +970,24 @@ def render_html(
     signals = positions.get("signals", []) if isinstance(positions, dict) else positions
     section_data = shared["sections"](profile, signals or [])
 
+    def section_title(key):
+        title = section_data[key][0]
+        return shared["localize"]("## " + title)[3:] if zh else title
+
     def section(key):
-        title, rows, empty = section_data[key]
+        title = section_title(key)
+        rows = section_data[key][1]
+        if not rows:
+            return ""
         blocks = []
         for label, details, refs, urls in rows:
-            links = " ".join(f'<a href="{e(url)}" rel="noreferrer">Source {i}</a>'
-                             for i, url in enumerate(urls, 1))
-            body = f'<div>{e(details)}</div>' if details else ""
+            links = " ".join(f'<a href="{e(url)}" rel="noreferrer">{tr("Source", "来源")} {i}</a>'
+                             for i, url in enumerate(urls, 1) if web_url(url))
+            body = f'<div>{inline_html(details)}</div>' if details else ""
             sources = f'<div class="position-refs">{render_refs(refs)} {links}</div>' if refs or links else ""
-            blocks.append(f'<div class="card"><strong>{e(label)}</strong>{body}{sources}</div>')
-        content = "".join(blocks) or f'<p class="muted">{e(empty)}</p>'
+            blocks.append(f'<div class="card"><strong>{inline_html(str(label))}</strong>{body}{sources}</div>')
+        content = "".join(blocks)
         return f'<section id="{key}"><h2>{e(title)}</h2>{content}</section>'
-
-    def observed_count(key):
-        if (profile.get("publication_coverage") != "complete"
-                and not (profile.get("confirmed_publication_count") or profile.get("likely_publication_count"))):
-            return "—"
-        return e(profile.get(key, 0))
 
     fit_html = ""
     dimensions = fit_assessment.get("dimensions", [])
@@ -975,15 +1001,19 @@ def render_html(
         if not isinstance(dim, dict):
             continue
         dim_name = dim.get("dimension") or dim.get("name", "unknown")
+        dimensions_zh = {"research_focus": "研究方向", "publication_profile": "成果",
+                         "position_availability": "招聘", "lab_activity_and_trajectory": "团队进展",
+                         "methods_and_approaches": "方法与资源", "funding_indicators": "经费与支持"}
+        dim_title = dimensions_zh.get(dim_name, dim_name) if zh else str(dim_name).replace("_", " ").title()
         status_val = dim.get("status", "unknown")
         conf = dim.get("confidence", "unknown")
         assessment = dim.get("assessment", "")
         refs_str = render_refs(dim.get("evidence_refs", []))
         fit_html += f"""
         <tr>
-          <td>{e(str(dim_name).replace("_", " ").title())}</td>
-          <td><span class="status {e(status_val)}">{e(status_val)}</span></td>
-          <td>{e(conf)}</td>
+          <td>{e(dim_title)}</td>
+          <td><span class="status {e(status_val)}">{status(status_val)}</span></td>
+          <td>{status(conf)}</td>
           <td>{e(assessment)}<br><span class="fit-refs">{refs_str}</span></td>
         </tr>"""
 
@@ -1029,11 +1059,11 @@ def render_html(
         source_url = web_url(item.get("source_url", ""))
         claim_type = e(item.get("claim_type", ""))
         quality = e(item.get("evidence_quality", ""))
-        url_link = f'<a class="evidence-url" href="{e(source_url)}" target="_blank" rel="noopener">{e(source_url)}</a>' if source_url else ""
+        url_link = f'<a class="evidence-url" href="{e(source_url)}" rel="noreferrer">{e(source_url)}</a>' if source_url else ""
         evidence_site_html += f"""
-          <div class="evidence-item" id="evidence-site-{eid}">
+          <div class="evidence-item" id="evidence-site-{e(eid)}">
             <div class="evidence-item-header">
-              <span class="evidence-id">site:{eid}</span>
+              <span class="evidence-id">site:{e(eid)}</span>
               <span class="evidence-badge {e(claim_type)}">{e(claim_type)}</span>
               <span class="evidence-badge {e(quality)}">{e(quality)}</span>
             </div>
@@ -1045,18 +1075,18 @@ def render_html(
     for cid in sorted(_pub_ev.keys()):
         item = _pub_ev[cid]
         description = e(item.get("description", ""))
-        source_url = web_url(item.get("source_url", ""))
         evidence_type = e(item.get("evidence_type", ""))
         confidence = e(item.get("confidence", ""))
         curated_rec = _curated_map.get(f"cid:{cid}") or {}
         pub_title = e(curated_rec.get("title", f"Candidate {cid}"))
+        source_url = web_url(curated_rec.get("source_url")) or web_url(item.get("source_url"))
         pub_doi = curated_rec.get("doi", "")
-        url_link = f'<a class="evidence-url" href="{e(source_url)}" target="_blank" rel="noopener">{e(source_url)}</a>' if source_url else ""
-        doi_link = f'<a class="evidence-url" href="https://doi.org/{e(pub_doi)}" target="_blank" rel="noopener">{e(pub_doi)}</a>' if pub_doi else ""
+        url_link = f'<a class="evidence-url" href="{e(source_url)}" rel="noreferrer">{e(source_url)}</a>' if source_url else ""
+        doi_link = f'<a class="evidence-url" href="https://doi.org/{e(pub_doi)}" rel="noreferrer">{e(pub_doi)}</a>' if pub_doi and web_url(f"https://doi.org/{pub_doi}") else ""
         evidence_pub_html += f"""
-          <div class="evidence-item" id="evidence-pub-{cid}">
+          <div class="evidence-item" id="evidence-pub-{e(cid)}">
             <div class="evidence-item-header">
-              <span class="evidence-id">pub:{cid}</span>
+              <span class="evidence-id">pub:{e(cid)}</span>
               <span class="evidence-badge {e(evidence_type)}">{e(evidence_type)}</span>
               <span class="evidence-badge {e(confidence)}">{e(confidence)}</span>
             </div>
@@ -1069,202 +1099,184 @@ def render_html(
     if total_evidence > 0:
         evidence_inner = ""
         if evidence_site_html:
-            evidence_inner += f'<div class="evidence-group-title">Site Evidence ({e(site_evidence_count)})</div>' + evidence_site_html
+            evidence_inner += f'<div class="evidence-group-title">{tr("Site Evidence", "网站资料")} ({e(site_evidence_count)})</div>' + evidence_site_html
         if evidence_pub_html:
-            evidence_inner += f'<div class="evidence-group-title">Publication Evidence ({e(pub_evidence_count)})</div>' + evidence_pub_html
+            evidence_inner += f'<div class="evidence-group-title">{tr("Publication Evidence", "论文资料")} ({e(pub_evidence_count)})</div>' + evidence_pub_html
         evidence_sources_html = f"""
-    <details id="evidence-sources" class="evidence-panel">
-      <summary>Evidence Sources ({e(total_evidence)})</summary>
+    <details open id="evidence-sources" class="evidence-panel">
+      <summary>{tr("Evidence Sources", "证据来源")} ({e(total_evidence)})</summary>
       <div class="details-content">{evidence_inner}
       </div>
     </details>"""
 
-    if checked_artifacts is None:
+    if reader:
+        checked_artifacts = {}
+    elif checked_artifacts is None:
         checked_artifacts = check_workspace(lab_summaries_dir)
     artifacts_html = "".join(
         f'<a href="{artifact_prefix}{e(name)}">{e(name)}</a>\n'
         for name in sorted(checked_artifacts) if name.endswith((".json", ".jsonl"))
     )
-    limitations_items = "".join(f"<li>{e(lim)}</li>" for lim in limitations)
+    limitations_items = "".join(f"<li>{inline_html(lim)}</li>" for lim in limitations)
     if not limitations_items:
-        limitations_items = '<li class="muted">No limitations recorded.</li>'
+        limitations_items = f'<li class="muted">{tr("No limitations recorded.", "未记录局限。")}</li>'
 
     pi_title = profile.get("pi_title", "")
-    pi_email = profile.get("pi_email", "")
-    research_summary = profile.get("research_summary", "")
-    pi_meta_parts = [f"PI: {e(pi_name)}" + (f" ({e(pi_title)})" if pi_title else ""), f"Institution: {e(institution)}"]
-    if pi_email:
-        pi_meta_parts.append(e(pi_email))
+    pi_meta_parts = [f'{tr("PI", "负责人")} · {e(pi_name)}' + (f" ({e(pi_title)})" if pi_title else "")]
+    if institution:
+        pi_meta_parts.append(e(institution))
+    if not reader and profile.get("pi_email"):
+        pi_meta_parts.append(e(profile["pi_email"]))
 
-    postdoc_signal = profile.get("postdoc_position_signal", "")
-    postdoc_stat_html = (
-        f'<div class="stat"><span class="stat-value">{e(postdoc_signal)}</span><span class="stat-label">Postdoc signal</span></div>'
-        if postdoc_signal else ""
-    )
+    contents, navigation = [], []
 
+    def add(key, label, body):
+        if body:
+            navigation.append(f'<a href="#{key}">{e(label)}</a>')
+            contents.append(body)
+
+    brief_title = tr("At a glance", "要点")
+    if brief_html:
+        add("brief", brief_title, f'<section class="brief" id="brief"><h2>{brief_title}</h2><dl>{brief_html}</dl></section>')
+    priority = profile.get("section_order", [])
+    for key in priority:
+        if key in section_data:
+            add(key, section_title(key), section(key))
+    if "findings" in section_data and "findings" not in priority:
+        add("findings", tr("Findings", "发现"), section("findings"))
+    if themes_html:
+        add("themes", tr("Themes", "研究方向"),
+            f'<section id="themes"><h2>{tr("Research Themes", "研究主题")}</h2>{themes_html}</section>')
+    if important_pubs_html or all_pubs_html:
+        add("publications", tr("Publications", "论文"),
+            f'<section id="publications"><h2>{tr("Representative Publications", "代表作")}</h2>'
+            f'{important_pubs_html}{all_pubs_html}</section>')
+    for key in ("positions", "funding", "career", "trajectory", "team", "methods", "questions", "coverage"):
+        if key in section_data and key not in priority:
+            add(key, section_title(key), section(key))
+    if fit_html:
+        assessment = tr("Evidence assessment", "证据评估")
+        columns = ("维度", "状态", "可信度", "评估") if zh else ("Dimension", "Status", "Confidence", "Assessment")
+        headings = "".join(f"<th>{text}</th>" for text in columns)
+        add("assessment", assessment, f"""
+          <section id="assessment"><h2>{assessment}</h2>
+            <div class="table-scroll" tabindex="0"><table class="md-table">
+              <thead><tr>{headings}</tr></thead><tbody>{fit_html}</tbody>
+            </table></div>
+          </section>""")
+    if limitations or not reader:
+        add("limitations", tr("Limitations", "局限"),
+            f'<section id="limitations" class="limitations"><h2>{tr("Limitations", "局限")}</h2><ul>{limitations_items}</ul></section>')
+    add("evidence-sources", tr("Sources", "来源"), evidence_sources_html)
+    if report_html:
+        add("report", tr("Full report", "全文"), f"""
+          <section id="report">
+            <details><summary>{tr("Full report and editorial notes", "报告全文及附注")}</summary>
+              <div class="details-content"><div class="report-body">{report_html}</div></div>
+            </details>
+          </section>""")
+    if not reader:
+        add("audits", tr("Audits", "校验"), f"""
+          <section id="audits"><h2>{tr("Audits", "校验")}</h2>
+            <div class="audit-section">
+              {audit_card(tr("Site Audit", "网站资料"), site_audit)}
+              {audit_card(tr("Publication Audit", "论文资料"), pub_audit)}
+              {audit_card(tr("Lab Summary Audit", "报告"), fit_audit)}
+            </div>
+          </section>""")
+        contents.append(f'<section class="artifacts"><h2>{tr("Raw Artifacts", "原始记录")}</h2>{artifacts_html}</section>')
+
+    controls = "" if reader else f"""
+    <div class="font-toggle" role="radiogroup" aria-label="{tr("Text size", "字号")}">
+      <button data-size="sm" role="radio" aria-checked="false" aria-label="{tr("Small", "小")}">A<sup>-</sup></button>
+      <button data-size="md" class="active" role="radio" aria-checked="true" aria-label="{tr("Default", "默认")}">A</button>
+      <button data-size="lg" role="radio" aria-checked="false" aria-label="{tr("Large", "大")}">A<sup>+</sup></button>
+    </div>"""
+    css = f"<style>{styles()}</style>" if reader else f'<link rel="stylesheet" href="{e(asset_prefix)}assets/styles.css">'
+    as_of = profile.get("as_of") or tr("unverified", "未核实")
+    coverage = status(profile.get("publication_coverage") or "unverified")
     return f"""<!doctype html>
-<html lang="en">
+<html lang="{tr("en", "zh")}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Lab Summary: {e(lab_name)}</title>
-  <link rel="stylesheet" href="{asset_prefix}assets/styles.css">
+  <meta name="referrer" content="no-referrer">
+  <title>{tr("Lab Summary", "实验室报告")} · {e(lab_name)}</title>
+  {css}
 </head>
 <body>
-  <nav class="sticky-nav" aria-label="Section navigation">
-    <div class="nav-links">
-      <a href="#themes">Themes</a>
-      <a href="#publications">Publications</a>
-      <a href="#positions">Positions</a>
-      <a href="#career">PI career</a>
-      <a href="#trajectory">Trajectory</a>
-      <a href="#team">Team</a>
-      <a href="#methods">Methods</a>
-      <a href="#funding">Funding</a>
-      <a href="#questions">Questions</a>
-      <a href="#coverage">Coverage</a>
-      <a href="#assessment">Assessment</a>
-      <a href="#report">Report</a>
-      <a href="#audits">Audits</a>
-      {'<a href="#evidence-sources">Sources</a>' if evidence_sources_html else ''}
-    </div>
-    <div class="font-toggle" role="radiogroup" aria-label="Text size">
-      <button data-size="sm" role="radio" aria-checked="false" aria-label="Small text">A<sup>-</sup></button>
-      <button data-size="md" class="active" role="radio" aria-checked="true" aria-label="Default text">A</button>
-      <button data-size="lg" role="radio" aria-checked="false" aria-label="Large text">A<sup>+</sup></button>
-    </div>
+  <nav class="sticky-nav" aria-label="{tr("Section navigation", "章节导航")}">
+    <div class="nav-links">{"".join(navigation)}</div>{controls}
   </nav>
-
   <header>
     <h1>{e(lab_name)}</h1>
-    <p>As of {e(profile.get("as_of", "unknown"))} · Publication coverage {e(profile.get("publication_coverage", "unverified"))}</p>
-    <p>{" | ".join(pi_meta_parts)}</p>
-    {f'<p><a class="lab-url" href="{e(lab_url)}">{e(lab_url)}</a></p>' if lab_url else ""}
-    {f'<p class="research-summary">{e(research_summary)}</p>' if research_summary else ""}
-    <div class="badge-row">
-      <span class="fit-badge {e(overall_assessment)}">Evidence coverage · {e(overall_assessment.replace("_profile", "").title())}</span>
-      <span class="status {e(overall_status)} overall-status">{e(overall_status)}</span>
-    </div>
+    <p>{tr("As of", "核查日期")} {e(as_of)} · {tr("Publication coverage", "论文检索覆盖")} {coverage}</p>
+    <p>{" · ".join(pi_meta_parts)}</p>
+    {f'<p><a class="lab-url" rel="noreferrer" href="{e(lab_url)}">{e(lab_url)}</a></p>' if lab_url else ""}
   </header>
-  <main>
-    <section class="stats" aria-label="Summary">
-      <div class="stat"><span class="stat-value">{e(len(themes))}</span><span class="stat-label">Research themes</span></div>
-      <div class="stat"><span class="stat-value">{observed_count("confirmed_publication_count")}</span><span class="stat-label">Confirmed pubs</span></div>
-      <div class="stat"><span class="stat-value">{observed_count("likely_publication_count")}</span><span class="stat-label">Likely pubs</span></div>
-      <div class="stat"><span class="stat-value">{e(evidence_summary.get("site_evidence_count", 0))}</span><span class="stat-label">Site evidence</span></div>
-      <div class="stat"><span class="stat-value">{e(evidence_summary.get("publication_evidence_count", 0))}</span><span class="stat-label">Pub evidence</span></div>
-      <div class="stat"><span class="stat-value">{e(position_signal)}</span><span class="stat-label">Position signal</span></div>
-      {postdoc_stat_html}
-    </section>
+  <main>{"".join(contents)}</main>
+  {"" if reader else PRIVATE_CONTROLS}
+</body>
+</html>
+"""
 
-    <section id="themes" aria-label="Research Themes"><h2>Research Themes</h2>{themes_html if themes_html else '<p class="muted">No research themes available.</p>'}</section>
-    {section("career")}
-    {section("trajectory")}
-    <section id="publications" aria-label="Important Publications">
-      <h2>Important Recent Publications (Last 3-5 Years)</h2>
-      {important_pubs_html}
-      {all_pubs_html}
-    </section>
-    {section("positions")}
-    {section("team")}
-    {section("methods")}
-    {section("funding")}
-    {section("questions")}
-    {section("coverage")}
 
-    <section id="assessment" aria-label="Evidence assessment">
-      <h2>Lab Summary Assessment</h2>
-      {f'<div class="fit-badge {e(overall_assessment)}" style="margin-bottom:var(--space-4)">Evidence coverage · {e(overall_assessment.replace("_profile", "").title())}</div>' if overall_assessment != "unknown" else ""}
-      <table class="md-table">
-        <thead><tr><th>Dimension</th><th>Status</th><th>Confidence</th><th>Assessment</th></tr></thead>
-        <tbody>{fit_html}</tbody>
-      </table>
-    </section>
-
-    <section id="report" aria-label="Full Report">
-      <details>
-        <summary>Full Report</summary>
-        <div class="details-content">
-          <div class="report-body">{report_html}</div>
-        </div>
-      </details>
-    </section>
-
-    <section id="audits" aria-label="Audits">
-      <h2>Audits</h2>
-      <div class="audit-section">
-      {audit_card("Site Audit", site_audit)}
-      {audit_card("Publication Audit", pub_audit)}
-      {audit_card("Lab Summary Audit", fit_audit)}
-      </div>
-    </section>
-
-    {evidence_sources_html}
-
-    <section class="limitations" aria-label="Limitations"><h2>Limitations</h2><ul>{limitations_items}</ul></section>
-
-    <section class="artifacts" aria-label="Raw Artifacts">
-      <h2>Raw Artifacts</h2>
-      {artifacts_html}
-    </section>
-  </main>
-
-<button id="ref-back-btn" type="button" aria-label="Return to previous position">&larr; Back</button>
+PRIVATE_CONTROLS = """<button id="ref-back-btn" type="button" aria-label="Return to previous position">&larr; Back</button>
 
 <script>
-(function(){{
+(function(){
   var root=document.documentElement;
   var btns=document.querySelectorAll('.font-toggle button');
-  btns.forEach(function(b){{
-    b.addEventListener('click',function(){{
+  btns.forEach(function(b){
+    b.addEventListener('click',function(){
       var sz=b.getAttribute('data-size');
-      btns.forEach(function(x){{
+      btns.forEach(function(x){
         x.classList.remove('active');
         x.setAttribute('aria-checked','false');
-      }});
+      });
       b.classList.add('active');
       b.setAttribute('aria-checked','true');
       if(sz==='sm') root.setAttribute('data-text-size','sm');
       else if(sz==='lg') root.setAttribute('data-text-size','lg');
       else root.removeAttribute('data-text-size');
-      try{{localStorage.setItem('lab-text-size',sz);}}catch(e){{}}
-    }});
-  }});
-  try{{
+      try{localStorage.setItem('lab-text-size',sz);}catch(e){}
+    });
+  });
+  try{
     var saved=localStorage.getItem('lab-text-size');
-    if(saved){{
+    if(saved){
       var match=document.querySelector('.font-toggle button[data-size="'+saved+'"]');
       if(match) match.click();
-    }}
-  }}catch(e){{}}
+    }
+  }catch(e){}
 
   var navLinks=document.querySelectorAll('.sticky-nav .nav-links a');
-  var sections=Array.from(navLinks).map(function(a){{
+  var sections=Array.from(navLinks).map(function(a){
     var id=a.getAttribute('href').slice(1);
     return document.getElementById(id);
-  }}).filter(Boolean);
+  }).filter(Boolean);
 
-  function onScroll(){{
+  function onScroll(){
     var scrollY=window.scrollY;
     var current=null;
-    for(var i=sections.length-1;i>=0;i--){{
-      if(sections[i].getBoundingClientRect().top<=120){{
+    for(var i=sections.length-1;i>=0;i--){
+      if(sections[i].getBoundingClientRect().top<=120){
         current=sections[i];break;
-      }}
-    }}
-    navLinks.forEach(function(a){{
+      }
+    }
+    navLinks.forEach(function(a){
       var id=a.getAttribute('href').slice(1);
       if(current&&current.id===id) a.classList.add('active');
       else a.classList.remove('active');
-    }});
-  }}
+    });
+  }
   var ticking=false;
-  window.addEventListener('scroll',function(){{
-    if(!ticking){{window.requestAnimationFrame(function(){{onScroll();ticking=false;}});ticking=true;}}
-  }});
+  window.addEventListener('scroll',function(){
+    if(!ticking){window.requestAnimationFrame(function(){onScroll();ticking=false;});ticking=true;}
+  });
   onScroll();
 
-  document.addEventListener('click',function(ev){{
+  document.addEventListener('click',function(ev){
     var a=ev.target.closest('a.ref');
     if(!a) return;
     var href=a.getAttribute('href');
@@ -1275,41 +1287,38 @@ def render_html(
     var backBtn=document.getElementById('ref-back-btn');
     if(backBtn) backBtn.style.display='inline-flex';
     var details=target.closest('details');
-    if(details&&!details.open){{
+    if(details&&!details.open){
       details.open=true;
-    }}
-    setTimeout(function(){{
-      target.scrollIntoView({{behavior:'smooth',block:'center'}});
-    }},50);
-  }});
+    }
+    setTimeout(function(){
+      target.scrollIntoView({behavior:'smooth',block:'center'});
+    },50);
+  });
 
   var backBtn=document.getElementById('ref-back-btn');
-  if(backBtn){{
-    backBtn.addEventListener('click',function(){{
+  if(backBtn){
+    backBtn.addEventListener('click',function(){
       var origin=window._refOrigin;
       window._refOrigin=null;
       backBtn.style.display='none';
-      if(typeof origin==='number'){{
-        window.scrollTo({{top:origin,behavior:'smooth'}});
-      }}
-    }});
+      if(typeof origin==='number'){
+        window.scrollTo({top:origin,behavior:'smooth'});
+      }
+    });
     var hideTimer=null;
-    window.addEventListener('scroll',function(){{
+    window.addEventListener('scroll',function(){
       if(!window._refOrigin||backBtn.style.display==='none') return;
       if(hideTimer) clearTimeout(hideTimer);
-      hideTimer=setTimeout(function(){{
-        if(Math.abs(window.scrollY-window._refOrigin)<60){{
+      hideTimer=setTimeout(function(){
+        if(Math.abs(window.scrollY-window._refOrigin)<60){
           backBtn.style.display='none';
           window._refOrigin=null;
-        }}
-      }},100);
-    }});
-  }}
-}})();
-</script>
-</body>
-</html>
-"""
+        }
+      },100);
+    });
+  }
+})();
+</script>"""
 
 
 def _flatten_curated(curated_data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1354,32 +1363,8 @@ def _pi_last_name(pi_name: str) -> str:
     return parts[-1] if parts else ""
 
 
-def build(lab_summaries_dir: Path) -> Path:
-    checked_artifacts = check_workspace(lab_summaries_dir)
-    profile = read_json(lab_summaries_dir / "lab_profile.json", {})
-    fit_assessment = read_json(lab_summaries_dir / "lab_summary_assessment.json", {})
-    positions = read_json(lab_summaries_dir / "position_signals.json", {})
-    site_audit = read_json(lab_summaries_dir / "lab_site_audit.json", {})
-    pub_audit = read_json(lab_summaries_dir / "publication_audit.json", {})
-    fit_audit = read_json(lab_summaries_dir / "lab_summary_audit.json", {})
-    manifest = read_json(lab_summaries_dir / "lab_summary_manifest.json", {})
-    if manifest.get("overall_status") == "failed" or manifest.get("example_only") or any(
-        audit.get("status") == "fail" for audit in (site_audit, pub_audit, fit_audit)
-    ):
-        raise ValueError("Cannot publish a failed run or a fixture-only manifest")
-    if ("validated_files" in manifest or "discipline_context" in profile
-            or "discipline_context.json" in checked_artifacts
-            or profile.get("schema_version") == 2 or manifest.get("schema_version") == 2):
-        if profile.get("schema_version") != 2 or manifest.get("schema_version") != 2:
-            raise ValueError("Rebuild the current dossier with matching schema versions before publishing")
-        actual = checked_artifacts.copy()
-        actual.pop("lab_summary_manifest.json", None)
-        if (manifest.get("validated_files") != actual or len(manifest.get("steps", [])) != 3
-                or manifest.get("overall_status") not in {"completed", "partial"}
-                or any(step.get("validation_status") != "pass" for step in manifest["steps"])):
-            raise ValueError("Run the manifest validator workflow again before publishing changed artifacts")
-    report_md = normalize_report_md(lab_summaries_dir, profile)
-
+def render_snapshot(lab_summaries_dir, report_md, profile, manifest, checked_artifacts, *, reader=False):
+    """Render both views from the same checked evidence, without copying a private page."""
     site_ev_items = read_jsonl(lab_summaries_dir / "lab_site_evidence.jsonl")
     site_ev_map: dict[int, dict[str, Any]] = {item.get("evidence_id", i): item for i, item in enumerate(site_ev_items)}
 
@@ -1415,7 +1400,8 @@ def build(lab_summaries_dir: Path) -> Path:
             cid = c.get("candidate_id") or c.get("curated_id")
             if cid is not None:
                 curated_map[f"cid:{cid}"] = c
-        all_pubs = [c for c in curated_pubs if c.get("match_tier") in ("confirmed", "likely")]
+        current = runpy.run_path(str(Path(__file__).with_name("run_lab_profile_synthesis.py")))["_current_paper"]
+        all_pubs = [c for c in curated_pubs if current(c)]
     else:
         pub_candidates = read_jsonl(lab_summaries_dir / "publication_candidates.jsonl")
         curated_map = {}
@@ -1431,24 +1417,15 @@ def build(lab_summaries_dir: Path) -> Path:
             if _candidate_is_confirmed(c)
         ]
 
-    report_dir = report_dir_for_lab_summaries(lab_summaries_dir, profile, manifest)
-    artifacts_dir = report_dir / "artifacts"
-    assets_dir = report_dir / "assets"
-    artifacts_dir.mkdir(parents=True)
-    for name in checked_artifacts:
-        shutil.copyfile(lab_summaries_dir / name, artifacts_dir / name)
-    write_text(assets_dir / "styles.css", styles())
-    write_text(report_dir / "report.md", report_md)
-
-    html_doc = render_html(
+    return render_html(
         lab_summaries_dir,
         report_md,
         profile,
-        fit_assessment,
-        positions,
-        site_audit,
-        pub_audit,
-        fit_audit,
+        read_json(lab_summaries_dir / "lab_summary_assessment.json", {}),
+        read_json(lab_summaries_dir / "position_signals.json", {}),
+        read_json(lab_summaries_dir / "lab_site_audit.json", {}),
+        read_json(lab_summaries_dir / "publication_audit.json", {}),
+        read_json(lab_summaries_dir / "lab_summary_audit.json", {}),
         manifest,
         artifact_prefix="artifacts/",
         asset_prefix="",
@@ -1458,7 +1435,44 @@ def build(lab_summaries_dir: Path) -> Path:
         pi_name=pi_name,
         curated_map=curated_map,
         checked_artifacts=checked_artifacts,
+        reader=reader,
     )
+
+
+def build(lab_summaries_dir: Path) -> Path:
+    checked_artifacts = check_workspace(lab_summaries_dir)
+    profile = read_json(lab_summaries_dir / "lab_profile.json", {})
+    site_audit = read_json(lab_summaries_dir / "lab_site_audit.json", {})
+    pub_audit = read_json(lab_summaries_dir / "publication_audit.json", {})
+    fit_audit = read_json(lab_summaries_dir / "lab_summary_audit.json", {})
+    manifest = read_json(lab_summaries_dir / "lab_summary_manifest.json", {})
+    if manifest.get("overall_status") == "failed" or manifest.get("example_only") or any(
+        audit.get("status") == "fail" for audit in (site_audit, pub_audit, fit_audit)
+    ):
+        raise ValueError("Cannot publish a failed run or a fixture-only manifest")
+    if ("validated_files" in manifest or "discipline_context" in profile
+            or "discipline_context.json" in checked_artifacts
+            or profile.get("schema_version") == 2 or manifest.get("schema_version") == 2):
+        if profile.get("schema_version") != 2 or manifest.get("schema_version") != 2:
+            raise ValueError("Rebuild the current dossier with matching schema versions before publishing")
+        actual = checked_artifacts.copy()
+        actual.pop("lab_summary_manifest.json", None)
+        if (manifest.get("validated_files") != actual or len(manifest.get("steps", [])) != 3
+                or manifest.get("overall_status") not in {"completed", "partial"}
+                or any(step.get("validation_status") != "pass" for step in manifest["steps"])):
+            raise ValueError("Run the manifest validator workflow again before publishing changed artifacts")
+    report_md = normalize_report_md(lab_summaries_dir, profile)
+
+    report_dir = report_dir_for_lab_summaries(lab_summaries_dir, profile, manifest)
+    artifacts_dir = report_dir / "artifacts"
+    assets_dir = report_dir / "assets"
+    artifacts_dir.mkdir(parents=True)
+    for name in checked_artifacts:
+        shutil.copyfile(lab_summaries_dir / name, artifacts_dir / name)
+    write_text(assets_dir / "styles.css", styles())
+    write_text(report_dir / "report.md", report_md)
+
+    html_doc = render_snapshot(lab_summaries_dir, report_md, profile, manifest, checked_artifacts)
     write_text(report_dir / "report.html", html_doc)
 
     workspace = workspace_for_lab_summaries(lab_summaries_dir)
@@ -1485,13 +1499,15 @@ def build(lab_summaries_dir: Path) -> Path:
         "postdoc_position_signal": profile.get("postdoc_position_signal", ""),
         "schema_version": profile.get("schema_version", 1),
         "as_of": profile.get("as_of"),
+        "brief": profile.get("brief", []),
+        "report_language": profile.get("report_language", "en"),
         "pi_id": profile.get("pi_id"),
         "publication_window": profile.get("publication_window"),
         "publication_coverage": profile.get("publication_coverage", "unverified"),
         "disciplines": profile.get("discipline_context", {}).get("guides", []),
         "funding_coverage": (profile.get("funding_summary") or {}).get("coverage", "unknown"),
         "active_funding_count": (profile.get("funding_summary") or {}).get("active_count"),
-        "senior_author_count": (profile.get("publication_trajectory") or {}).get("senior_author_count", 0),
+        "senior_author_count": (profile.get("publication_trajectory") or {}).get("senior_author_count"),
         "report_path": relpath(report_dir / "report.html", workspace),
         "markdown_path": relpath(report_dir / "report.md", workspace),
     }

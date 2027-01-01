@@ -10,7 +10,9 @@ import json
 from pathlib import Path
 import re
 from unicodedata import normalize
-from urllib.parse import unquote
+from html import unescape
+from ipaddress import ip_address
+from urllib.parse import unquote, urlsplit
 
 from inputs import OBSERVATIONS
 from validate_lab_summary_manifest import EXPECTED_ARTIFACTS
@@ -23,7 +25,8 @@ _PRIVATE_FIELDS = {
     "myphone", "myaffiliation", "mypreferences", "myresume", "myaddress", "phone",
     "chathistory", "email", "mailto", "contactemail", "phonenumber", "homeaddress",
     "apikey", "xapikey", "authorization", "cookie", "setcookie", "accesstoken",
-    "refreshtoken", "token", "password", "clientsecret", "credentials",
+    "refreshtoken", "token", "password", "clientsecret", "credentials", "sender", "identitycontext", "sessionid", "prompt", "rawrequest",
+    "personaldata", "requestheaders", "chatcontext", "privatekey", "accountid", "contactaddress",
     "用户", "申请人", "个人信息", "偏好", "邮箱", "密码", "密钥",
 }
 _PRIVATE_PREFIXES = ("user", "applicant", "requester", "personal", "申请人", "用户", "个人")
@@ -39,8 +42,8 @@ _SENSITIVE_REQUEST = re.compile(
 
 
 def _decode(text: str) -> str:
-    # Also check escaped query parameters and nested redirect URLs.
-    for _ in range(2):
+    text = unescape(text)
+    for _ in range(5):
         if "%" not in text:
             break
         text = unquote(text)
@@ -52,24 +55,28 @@ def _check_record(text: str, filename: str, location: str) -> None:
         raise ValueError(f"Privacy check: {location}. Remove private fields, contact parameters or "
                          "credentials from the working copy. See references/input.md.")
 
-    def inspect(value, query=False):
+    def inspect(value, legacy_contact=False, root=False):
         if isinstance(value, dict):
             for key, item in value.items():
                 field = re.sub(r"[\W_]", "", _decode(key).casefold())
                 if (field in _PRIVATE_FIELDS or field.startswith(_PRIVATE_PREFIXES)
                         or field.endswith("apikey")):
                     stop()
-                inspect(key, query)
-                inspect(item, query or field.endswith(("url", "urls", "query", "queries", "headers")))
+                inspect(key)
+                # Only the historical top-level public PI field can contain an address.
+                # It is never accepted in new evidence, notes, queries or reader files.
+                legacy = root and filename == "lab_profile.json" and key == "pi_email"
+                inspect(item, legacy_contact=legacy)
         elif isinstance(value, list):
             for item in value:
-                inspect(item, query)
+                inspect(item)
         elif isinstance(value, str):
             decoded = _decode(value)
-            if _SENSITIVE_REQUEST.search(decoded) or (query and "@" in decoded and _EMAIL.search(decoded)):
+            if _unsafe(decoded) or (not legacy_contact and _EMAIL.search(decoded)):
                 stop()
 
     if filename.endswith(".md"):
+        check_text(text, location)
         inspect(text)
         return
 
@@ -81,7 +88,7 @@ def _check_record(text: str, filename: str, location: str) -> None:
 
     try:
         obj = json.loads(text, object_pairs_hook=unique)
-        inspect(obj, filename in {"lab_summary_input.json", "publication_search_log.jsonl"})
+        inspect(obj, root=True)
     except json.JSONDecodeError as exc:
         where = location if filename.endswith(".jsonl") else f"{filename} line {exc.lineno}"
         raise ValueError(f"{where}, column {exc.colno}: {exc.msg}") from None
@@ -112,3 +119,62 @@ def snapshot(directory: Path, *, inspect_contents: bool = False) -> dict[str, st
                 _check_record(text, name, name)
         result[name] = hashlib.sha256(raw).hexdigest()
     return result
+
+
+_TRACKING = re.compile(
+    r"(?:[?&#;]|\s)(?:utm_\w+|fbclid|gclid|session|auth|jwt|credential|e-?mail|user|"
+    r"contact|account|access[-_]key|invite|key|sig|passwd|session[-_]token)\s*="
+    r"|(?:file://|(?:^|[\s(])(?:[a-z]:[\\/]+users[\\/]|/(?:home|users|root)/))"
+    r"|(?:^|\s)(?:my[_-]?(?:email|name|affiliation)|applicant[_-]?(?:name|id))\s*[:=]",
+    re.I,
+)
+
+
+def _unsafe(text: str) -> bool:
+    return bool(_SENSITIVE_REQUEST.search(text) or _TRACKING.search(text))
+
+
+def check_text(text: str, location: str) -> None:
+    """Reject unsafe free-text patterns without including the matching value."""
+    decoded = _decode(text)
+    if _unsafe(decoded) or _EMAIL.search(decoded):
+        raise ValueError(f"Privacy check: {location}. Remove contacts, private paths and request data.")
+
+
+def safe_public_url(url: str) -> bool:
+    """Syntactic filter only. The agent must also verify the target and isolation."""
+    try:
+        if not isinstance(url, str) or any(ch.isspace() or ch in '<>"\\' for ch in url):
+            return False
+        check_text(url, "public URL")
+        decoded = _decode(url)
+        if any(ord(c) < 32 or c == '\\' for c in decoded):
+            return False
+        for raw in (url, decoded):
+            parts = urlsplit(raw)
+            host = (parts.hostname or "").rstrip(".").lower()
+            if (parts.scheme not in {"http", "https"} or parts.username is not None
+                    or "." not in host or host.endswith((".local", ".internal", ".localhost"))
+                    or parts.port not in (None, 80, 443)):
+                return False
+            try:
+                if not ip_address(host).is_global:
+                    return False
+            except ValueError:
+                if re.fullmatch(r"[\d.]+", host):
+                    return False
+        return True
+    except (ValueError, TypeError):
+        return False
+
+
+def public_request(url, approved_urls, *, isolated=False, signed_out=False):
+    """Build an exact, anonymous, read-only request plan. No I/O or credential lookup.
+
+    Caller supplies independently checked public destinations for this step.
+    Do not follow a redirect without another scope and privacy check.
+    """
+    if (isolated is not True or signed_out is not True or not safe_public_url(url)
+            or not isinstance(approved_urls, (list, tuple, set)) or url not in approved_urls):
+        raise ValueError("Privacy check: skip this route. Use safe public evidence only.")
+    return {"method": "GET", "url": url, "headers": {}, "allow_redirects": False}

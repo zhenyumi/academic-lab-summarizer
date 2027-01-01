@@ -8,7 +8,7 @@ Because `academic-lab-summarizer` supports labs worldwide across disciplines, fu
 
 Follow [Privacy before every request](../../../../../SKILL.md#privacy-before-every-request). Search anonymously with the minimum public PI, institution, project or award details. Never supply user context, consult stored credentials or environment variables, reuse a signed-in session, contact anyone or invent contact details.
 
-If a service requires identification or credentials, skip it unless the user explicitly approves the exact value, service, task and purpose in the current request. Record the privacy reason and unknown coverage. Try public funder pages or publication acknowledgments. If no funding source could be checked, leave `funding_records.jsonl` absent.
+Skip identity or credential requirements. Record a privacy gap and leave coverage unknown. Check public funder pages or acknowledgments. Leave the records file absent if no source succeeded.
 
 Keep only public evidence. Remove contact information, credentials and session parameters from links, excerpts, logs and errors before saving. Use a clean public record URL and a short factual summary if the original text contains sensitive details.
 

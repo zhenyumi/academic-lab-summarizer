@@ -1,206 +1,179 @@
-"""Build the Academic Lab Summarizer report index.
-
-The index only recognizes new-format reports under:
-
-    reports/lab-summaries/*/report_manifest.json
-
-It intentionally scans only new Academic Lab Summarizer report manifests.
-"""
-
+"""Build an index of private reports, or render a supplied selection for readers."""
 from __future__ import annotations
 
 import argparse
 import html
-import os
-from pathlib import Path
-from typing import Any
 import json
+from pathlib import Path
+import runpy
+import sys
+from tempfile import TemporaryDirectory
+from urllib.parse import quote
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    from privacy import check_text
+finally:
+    sys.path.pop(0)
 
 
-def read_json(path: Path, default: Any) -> Any:
-    if not path.exists():
-        return default
-    with path.open("r", encoding="utf-8-sig") as fh:
-        return json.load(fh)
+def e(value):
+    return html.escape(str(value or ""))
 
 
-def write_text(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
-
-
-def e(value: Any) -> str:
-    return html.escape("" if value is None else str(value))
-
-
-def rel(path: Path, base: Path) -> str:
-    return Path(os.path.relpath(path.resolve(), base.resolve())).as_posix()
-
-
-def scan_lab_summary_reports(reports_dir: Path) -> list[dict[str, Any]]:
-    results: list[dict[str, Any]] = []
+def scan_lab_summary_reports(reports_dir: Path) -> list[dict]:
+    results = []
     base = reports_dir / "lab-summaries"
-    if not base.is_dir():
-        return results
-    for manifest_path in sorted(base.glob("*/report_manifest.json")):
-        task_dir = manifest_path.parent
-        data = read_json(manifest_path, {})
-        if not isinstance(data, dict):
+    if base.is_symlink():
+        raise ValueError("The report directory must be local.")
+    for folder in sorted(base.iterdir()) if base.is_dir() else ():
+        path = folder / "report_manifest.json"
+        if folder.is_symlink() or path.is_symlink() or not path.is_file():
             continue
-        report_path = task_dir / data.get("primary_report", "report.html")
-        markdown_path = task_dir / data.get("markdown_report", "report.md")
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        if not isinstance(data, dict) or data.get("schema_version", 1) not in (1, 2):
+            raise ValueError("Unrecognized report format. Keep the previous index and verify report metadata.")
+        if any((folder / name).is_symlink() for name in ("report.md", "report.html")):
+            raise ValueError("Linked report files cannot be indexed.")
+        if not (folder / "report.html").is_file():
+            continue
+        # Never turn an arbitrary manifest path into an index link.
+        prefix = "lab-summaries/" + quote(folder.name, safe="") + "/"
+        check_text(folder.name, "report name")
         results.append({
-            "id": data.get("task_id") or task_dir.name,
-            "label": data.get("label") or task_dir.name,
-            "href": rel(report_path, reports_dir),
-            "markdown_href": rel(markdown_path, reports_dir) if markdown_path.exists() else "",
-            "status": data.get("status", "unknown"),
-            "audit_status": data.get("audit_status", "unknown"),
-            "warnings_count": data.get("warnings_count", 0),
-            "pi_name": data.get("pi_name", ""),
-            "overall_assessment": data.get("overall_assessment", ""),
-            "postdoc_position_signal": data.get("postdoc_position_signal", ""),
-            "active_funding_count": data.get("active_funding_count"),
-            "senior_author_count": data.get("senior_author_count"),
+            "label": data.get("label") or folder.name,
+            "href": prefix + "report.html",
+            "markdown_href": prefix + "report.md" if (folder / "report.md").is_file() else "",
+            "pi_name": data.get("pi_name"),
             "as_of": data.get("as_of"),
-            "publication_coverage": data.get("publication_coverage"),
-            "funding_coverage": data.get("funding_coverage"),
             "created_at": data.get("created_at", ""),
+            "brief": data.get("brief") or [],
+            "report_language": data.get("report_language", "en"),
         })
-    return results
+    return sorted(results, key=lambda r: (r["created_at"], r["href"]), reverse=True)
 
 
 def styles() -> str:
     return """
-:root { color-scheme: light; --border: #d9e2ec; --muted: #52616b; --bg: #f7fafc; --ink: #1f2933; }
+:root { color-scheme: light; --line: #d9e2ec; --muted: #465866; }
 * { box-sizing: border-box; }
-body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
-header { background: #fff; border-bottom: 1px solid var(--border); padding: 24px; }
-main { max-width: 1120px; margin: 0 auto; padding: 24px; }
-a { color: #0b5cad; overflow-wrap: anywhere; }
-.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 20px 0; }
-.metric { background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 14px; }
-.metric strong { display: block; font-size: 24px; }
-.status, .assessment { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #edf2f7; font-size: 12px; }
-.status.fail { background: #fed7d7; }
-.status.partial { background: #feebc8; }
-.status.pass, .status.completed { background: #c6f6d5; }
-.muted { color: var(--muted); }
-.report-list { list-style: none; padding: 0; }
-.report-item { background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 14px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
-.report-item a { font-weight: 600; text-decoration: none; font-size: 16px; }
-.report-item a:hover { text-decoration: underline; }
-.report-meta { font-size: 13px; color: var(--muted); }
-.sub-links a { font-size: 12px; font-weight: 500; margin-right: 10px; }
-h2 { border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+body { margin: 0; font: 1rem/1.6 system-ui, sans-serif; color: #1f2933; background: #f7fafc; overflow-wrap: anywhere; }
+main { max-width: 60rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+a { color: #154f91; text-underline-offset: .18em; }
+h1, h2 { line-height: 1.25; margin: 0 0 .5em; }
+h1 { font-size: clamp(1.5rem, 5vw, 2rem); }
+h2 { font-size: 1.25rem; }
+p { margin: .3em 0; color: var(--muted); }
+article { margin: 1.5rem 0; padding: clamp(1rem, 3vw, 2rem); background: white; border: 1px solid var(--line); border-radius: .5rem; }
+dl { margin-bottom: 0; }
+dl div { border-top: 1px solid var(--line); padding: .6rem 0; display: grid; gap: .5rem; grid-template-columns: 22% 1fr; }
+dt { font-weight: 650; }
+dd { margin: 0; }
+@media (max-width: 640px) { dl div { grid-template-columns: 1fr; gap: 0; } }
+@media print { main, article { padding: 0; } article { border: 0; } body { background: white; } h2 { break-after: avoid; } }
 """.strip() + "\n"
 
 
-def render_items(items: list[dict[str, Any]]) -> str:
+def render_items(items: list[dict]) -> str:
     if not items:
-        return '<p class="muted">No lab summary reports found.</p>'
-    html_items = ""
-    for r in sorted(items, key=lambda item: (item.get("created_at", ""), item.get("id", "")), reverse=True):
-        markdown_link = f'<a href="{e(r["markdown_href"])}">Markdown</a>' if r.get("markdown_href") else ""
-        details = []
-        if r.get("pi_name"):
-            details.append(f"PI: {e(r['pi_name'])}")
-        if r.get("postdoc_position_signal"):
-            details.append(f"Postdoc: {e(r['postdoc_position_signal'])}")
-        if r.get("as_of"):
-            details.append(f"As of {e(r['as_of'])}")
-        if r.get("publication_coverage"):
-            details.append(f"Publication coverage · {e(r['publication_coverage'])}")
-        if r.get("funding_coverage") in ("no_results", "not_searched"):
-            details.append("Funding search · " + e(r["funding_coverage"].replace("_", " ")))
-        elif r.get("active_funding_count") not in ("", None):
-            details.append(f"Active grants: {e(r['active_funding_count'])}")
-        if r.get("senior_author_count") or r.get("publication_coverage") == "complete":
-            details.append(f"Last or corresponding author · {e(r['senior_author_count'])}")
-        if r.get("warnings_count") not in ("", None):
-            details.append(f"{e(r['warnings_count'])} warnings")
-        details.append(e(r.get("id", "")))
-        assessment = (
-            f'<span class="assessment">Evidence · {e(r.get("overall_assessment", "").replace("_profile", ""))}</span>'
-            if r.get("overall_assessment") else ""
-        )
-        html_items += f"""
-        <li class="report-item">
-          <div>
-            <a href="{e(r['href'])}">{e(r['label'])}</a>
-            <div class="report-meta">{' | '.join(details)}</div>
-            <div class="sub-links">{markdown_link}</div>
-          </div>
-          <div>
-            {assessment}
-            <span class="status {e(r.get('status', 'unknown'))}" style="margin-left:4px">{e(r.get('status', 'unknown'))}</span>
-          </div>
-        </li>"""
-    return '<ul class="report-list">' + html_items + '</ul>'
+        return "<p>No lab summary reports found.</p>"
+    builder = Path(__file__).resolve().parents[1] / "modules/synthesis/scripts/build_lab_summary_html.py"
+    inline = runpy.run_path(str(builder))["inline_html"]
+    articles = []
+    for item in items:
+        zh = item.get("report_language") == "zh"
+        brief = item.get("brief") or []
+        for value in (item.get("label"), item.get("pi_name"), item.get("as_of"), brief):
+            check_text(str(value or ""), "index entry")
+        meta = []
+        if item.get("pi_name"):
+            meta.append(e(item["pi_name"]))
+        if item.get("as_of"):
+            meta.append(("核查日期 " if zh else "As of ") + e(item["as_of"]))
+        if item.get("markdown_href"):
+            meta.append(f'<a href="{e(item["markdown_href"])}">Markdown</a>')
+        rows = "".join(f'<div><dt>{e(b["label"])}</dt><dd>{inline(b["text"])}</dd></div>' for b in brief)
+        fallback = "请打开报告核对证据与局限。" if zh else "Open the report for evidence and limitations."
+        summary = f"<dl>{rows}</dl>" if rows else f"<p>{fallback}</p>"
+        articles.append(f"""
+        <article lang="{'zh' if zh else 'en'}">
+          <h2><a href="{e(item['href'])}">{e(item['label'])}</a></h2>
+          <p>{" · ".join(meta)}</p>
+          {summary}
+        </article>""")
+    return "".join(articles)
+
+
+def render_index(items: list[dict], *, reader: bool = False) -> str:
+    zh = bool(items) and items[0].get("report_language") == "zh"
+    title = "实验室报告" if zh else "Lab summary reports"
+    css = f"<style>{styles()}</style>" if reader else '<link rel="stylesheet" href="assets/styles.css">'
+    return f"""<!doctype html>
+<html lang="{'zh' if zh else 'en'}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>{title}</title>
+  {css}
+</head>
+<body><main>
+  <h1>{title}</h1>
+  {render_items(items)}
+</main></body>
+</html>
+"""
 
 
 def build(workspace_dir: Path) -> Path:
-    reports_dir = workspace_dir / "reports"
-    assets_dir = reports_dir / "assets"
-    reports_dir.mkdir(parents=True, exist_ok=True)
-
-    lab_reports = scan_lab_summary_reports(reports_dir)
-    write_text(assets_dir / "styles.css", styles())
-
-    html_doc = f"""<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Academic Lab Summarizer Reports</title>
-  <link rel="stylesheet" href="assets/styles.css">
-</head>
-<body>
-  <header>
-    <h1>Academic Lab Summarizer Reports</h1>
-    <p class="muted">Unified index for lab summary reports stored under reports/lab-summaries/.</p>
-  </header>
-  <main>
-    <section class="summary">
-      <div class="metric"><strong>{len(lab_reports)}</strong><span>Lab summary reports</span></div>
-    </section>
-
-    <section>
-      <h2>Lab Summary Reports</h2>
-      {render_items(lab_reports)}
-    </section>
-  </main>
-</body>
-</html>
-"""
-    write_text(reports_dir / "index.html", html_doc)
-
-    root_index = """<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Academic Lab Summarizer</title>
-  <meta http-equiv="refresh" content="0; url=reports/index.html">
-  <link rel="stylesheet" href="reports/assets/styles.css">
-</head>
-<body>
-  <main>
-    <p><a href="reports/index.html">Open Academic Lab Summarizer Reports</a></p>
-  </main>
-</body>
-</html>
-"""
-    write_text(workspace_dir / "academic-lab-summarizer-reports.html", root_index)
-    return reports_dir
+    reports = workspace_dir / "reports"
+    assets = reports / "assets"
+    if reports.is_symlink() or assets.is_symlink():
+        raise ValueError("The report index must use local directories.")
+    items = scan_lab_summary_reports(reports)
+    title = "打开实验室报告" if items and items[0].get("report_language") == "zh" else "Open lab summary reports"
+    outputs = {
+        assets / "styles.css": styles(),
+        reports / "index.html": render_index(items),
+        workspace_dir / "academic-lab-summarizer-reports.html": f"""<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<meta http-equiv="refresh" content="0; url=reports/index.html">
+<a href="reports/index.html">{title}</a>
+""",
+    }
+    assets.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=workspace_dir) as tmp:
+        stage = Path(tmp)
+        for path, content in outputs.items():
+            if path.is_symlink() or (path.exists() and not path.is_file()):
+                raise ValueError("Expected regular files for report indexes.")
+            (stage / path.name).write_text(content, encoding="utf-8")
+        installed = []
+        try:
+            for path in outputs:
+                backup = stage / ("old-" + path.name)
+                if path.exists():
+                    path.replace(backup)
+                installed.append((path, backup))
+                (stage / path.name).replace(path)
+        except BaseException:
+            for path, backup in reversed(installed):
+                if backup.exists():
+                    backup.replace(path)
+                else:
+                    path.unlink(missing_ok=True)
+            raise
+    return reports
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build the Academic Lab Summarizer report index.")
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workspace_dir", type=Path, help="Workspace root containing reports/")
     args = parser.parse_args()
-    reports_dir = build(args.workspace_dir)
-    print(f"Report index written to {reports_dir / 'index.html'}")
+    build(args.workspace_dir)
+    print("Report index written to reports/index.html")
     return 0
 
 

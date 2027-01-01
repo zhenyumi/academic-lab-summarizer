@@ -18,7 +18,7 @@ The agent visits public sources. Local scripts check the records and produce Mar
 
 ## Privacy
 
-Only public target details belong in queries. The agent must never independently use the user's identity, email, affiliation, CV, preferences, chat history or signed-in accounts. It cannot contact people, submit applications or publish reports. Skip sources requiring identification unless the user explicitly authorizes the exact value for that service and purpose in the current task.
+Only public target details belong in queries. The agent must never independently use the user's identity, email, affiliation, CV, preferences, chat history or signed-in accounts. It cannot contact people, submit applications or publish reports. Skip all identity requirements, signed-in sessions and channels whose outgoing context cannot be isolated.
 
 The agent checks requests before sending them. Offline checks catch common private fields, email queries and credential-bearing links. They cannot identify every person in free text or control external tools. See the [privacy rules](academic-lab-summarizer/SKILL.md#privacy-before-every-request).
 
@@ -43,7 +43,9 @@ Start with the [workflow](academic-lab-summarizer/SKILL.md), [input format and r
 | [Publications and funding](academic-lab-summarizer/modules/publications/guide.md) | Authorship, earliest versions, project roles, search coverage and award status |
 | [Synthesis](academic-lab-summarizer/modules/synthesis/guide.md) | Theme citations, uncertain claims, coverage gaps and the saved report |
 
-Use `--check` for a disposable trial. A partial report can be useful when a group is new. Check the search log before interpreting a missing result. `--prepare-review` creates an editable theme file once. Rebuild after changes to evidence or themes. Reserve `--finalize-only` for reviewed text edits to an existing report.
+Choose leads from the evidence. Follow one prompt at a time when needed or add new topics as they emerge. Use `--check` for a disposable build. Use `--prepare-review` for themes and `--prepare-dossier-review` for [findings, reading depth and handoff](academic-lab-summarizer/references/review.md). Set `report_language` to `zh` for Chinese presentation.
+
+Rebuild after changes to evidence or review. Reserve `--finalize-only` for trailing editorial notes. Run `python3 "$cli" "$out" --export-reader` to produce standalone reading files and a checked ZIP. Add `--history` for compatible versions of this group. Resume from the private workspace. Never distribute the raw workspace or cross-group index.
 
 Upgrading from the four-skill layout? Use the single folder above. Existing report packages remain readable. Regenerate old audits from the original observations before finalizing again.
 

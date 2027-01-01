@@ -25,6 +25,10 @@ venv/
 
 # Generated run artifacts
 reports/
+reader/
+reader.zip
+dossier_review.json
+funding_search_log.jsonl
 lab_summaries/
 
 # Local agent / assistant state

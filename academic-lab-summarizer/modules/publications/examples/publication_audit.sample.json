@@ -132,11 +132,12 @@
         "duplicates": 0
       }
     ],
-    "coverage": "complete"
+    "coverage": "partial"
   },
   "blocking_failures": [],
   "observations_sha256": "81bc26df745cc079d76067d214533f7cdc2803a3c54ec3fd20c7b508f714a675",
   "warnings": [
+    "Primary source coverage is incomplete. Missing results are unknown.",
     "1 unresolved publication(s) excluded.",
     "Abstract coverage for the current group is below 50%."
   ],

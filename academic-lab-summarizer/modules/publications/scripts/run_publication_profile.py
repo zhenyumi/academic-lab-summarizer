@@ -380,7 +380,11 @@ def _source_status(plan, raw, publications, log):
         reason = "insufficient_tier1"
     covered = {s["source"] for s in sources if s["outcome"] in
                {"no_results", "found_sufficient", "found_insufficient"}}
-    complete = primary - {"lab_website"} <= covered
+    # Imported citations show that a record exists, not that the database was searched.
+    searched = {name for name, attempt in attempts.items()
+                if attempt["outcome"] == "success" and counts[name]
+                or attempt["outcome"] == "no_results" and not counts[name]}
+    complete = primary - {"lab_website"} <= searched
     return {
         "tier0_available": site, "tier1_sufficient": first_ok, "tier2_attempted": second,
         "stop_reason": reason, "sources": sources,
@@ -818,6 +822,9 @@ def _build_domain_agnostic_themes(
     non_empty = [(seed, cids) for seed, cids in clusters.items() if cids]
     themes = []
     for tid, (seed, cids) in enumerate(non_empty, 1):
+        if seed == "Research topics pending review":
+            # Keep these works bibliographic until an actual theme is supported.
+            continue
         cluster_weights: dict[str, int] = {}
         for cid in cids:
             for t, w in doc_terms.get(cid, {}).items():
@@ -1014,6 +1021,11 @@ def build_curated_and_themes(
             ),
             "abstract": "" if candidate_needs_abstract(c) else c["abstract"],
         })
+        # Keep a short excerpt without promoting it to a complete abstract.
+        excerpt = (c.get("abstract") or "").strip()
+        if (excerpt and not pub_entry["abstract"]
+                and excerpt.rstrip(".").casefold() != c["title"].strip().rstrip(".").casefold()):
+            pub_entry["abstract_excerpt"] = excerpt
         curated_pubs.append(pub_entry)
 
     curated = {"lab_id": lab_id, "publications": curated_pubs, "tier_counts": tier_counts}
