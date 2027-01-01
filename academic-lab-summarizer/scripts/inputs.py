@@ -121,8 +121,13 @@ def paper_sources(files, lab, sources):
     log = list(rows(files, "publication_search_log", lab))
     works = curate(lab, candidates, log)
     original = {c["candidate_id"]: c for c in candidates}
-    eligible = {n for w in works if w["match_tier"] in ("confirmed", "historical") or w.get("team_only")
-                for n in w["source_candidate_ids"]}
+    # Linked versions share one review group. Each passage keeps its own candidate.
+    eligible = {}
+    for work in works:
+        if work["match_tier"] in ("confirmed", "historical") or work.get("team_only"):
+            work["passages"] = {}
+            for cid in work["source_candidate_ids"]:
+                eligible[cid] = work["passages"]
     versions = {}
     for passage in rows(files, "publication_evidence", lab, "evidence_id"):
         required(passage, "source_url", "source_version", "locator", "snippet")
@@ -138,7 +143,9 @@ def paper_sources(files, lab, sources):
             url = item["source_url"]
             if versions.setdefault(url, passage["source_version"]) != passage["source_version"]:
                 raise ValueError("Use distinct original URLs for different paper versions")
-            sources[f"paper:{passage['evidence_id']}"] = (item["source_url"], item["title"])
+            key = f"paper:{passage['evidence_id']}"
+            sources[key] = (url, item["title"])
+            eligible[cid][key] = cid
     return works
 
 
@@ -157,7 +164,7 @@ def collect(files, lab_id):
         sources[f"grant:{row['record_id']}"] = (row["source_url"], row["title"])
     fields = ("work_id", "match_tier", "source_candidate_ids", "team_only", "author_identity",
               "research_stage", "lab_contribution", "author_rank", "author_roles", "preprint_date",
-              "preprint_date_status", "publication_notice", "resources")
+              "preprint_date_status", "publication_notice", "resources", "passages")
     checks["works"] = [{k: w[k] for k in fields if k in w} for w in works]
     checks["citations"] = list(sources)
     if "draft.md" in files:

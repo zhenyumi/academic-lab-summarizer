@@ -27,7 +27,7 @@ out="<private workspace>/lab_summaries/<lab_id>"
 python3 "$cli" "$out" --check
 ~~~
 
-Read the inventory and original passages. Resolve discrepancies before accepting an attribution or a date. Continue while a safe check could materially change the answer. If interrupted, keep the next useful step private and identify an interim result to the user.
+Read the inventory and original passages. Before drafting, note privately which findings, contradictions and limits would change the answer. Resolve discrepancies before accepting an attribution or a date. Continue while a safe check could materially change the answer. If interrupted, keep the next useful step private and identify an interim result to the user.
 
 ## Write the report
 
@@ -39,8 +39,8 @@ Write `draft.md` in the requested language. Copy the evidence line from the chec
 
 ## Read, revise and deliver
 
-1. Build with `python3 "$cli" "$out"`. Open the complete generated report and read it from title through sources as a reader. Check the full text even if you drafted it in parts. Remove repetition, filler, mechanical field labels and unsupported implications. Check that all material questions are answered or have a specific, useful limit.
-2. Follow decisive claims back to the cited passages, including version, numbers, comparisons, timing and counterevidence. Then look from the sources back to the report for missing qualifications or unique details. Revise the draft, rebuild and reread until both checks pass. Inspect the layout and links of each requested format.
+1. Build with `python3 "$cli" "$out"`. Check decisive claims against their exact sources, versions, numbers and timing. Compare the report with your notes and the [private citation review](references/input.md#draft). Consider uncited evidence and return to each cited paper, even when every excerpt is cited. Look for [findings that change the interpretation](references/review.md#what-changes-the-answer). Correct material omissions and misleading citations.
+2. Read the entire generated report from title through sources as a reader. Remove repetition, filler and mechanical labels. Check that the main questions are answered and essential qualifications survived editing. After edits rebuild, revisit the affected evidence and reread the result. Inspect the layout and links of each requested format.
 3. Run `python3 "$cli" "$out" --export-reader` and inspect the actual reading files. Add `--history` only for requested same-group history. Deliver only requested reading files privately. Keep snapshots and bindings private. Never claim independent review or retrieval you did not perform.
 
 Use only supplied public evidence if safe retrieval is unavailable. Without local execution give a sourced draft and disclose the missing validation separately. For an explicit fictional demonstration only, run `--example` on an empty `lab_summaries/example-lab-001`. Never mix examples into live research.

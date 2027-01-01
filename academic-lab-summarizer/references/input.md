@@ -42,6 +42,8 @@ Run `--check` to inspect the usable keys and reconciled records. Write `draft.md
 
 Write each paragraph on one physical line. Optional section headings start with `## ` or `### ` and list items with `- `. Use plain text. Put `{{site:1}}` after the supported passage. Group compatible keys as `{{paper:1 paper:2}}`. Place separate markers close to claims with different support. Cite every paragraph or list item. Leave URLs to the exporter. Use a short question or topic for a heading. See [a fictional draft body](../examples/draft.sample.md) for syntax only.
 
+With a valid draft, both `--check` and a build show a private citation review. `uncited` lists unused eligible keys across all sources. Each paper groups linked candidates. Its `draft_lines` maps each excerpt to lines in `draft.md`. An empty list means an unused excerpt, an empty map means no usable reading. Use the candidate and source version on the original record when comparing passages. A line number shows citation placement only. Leave duplicates and irrelevant details out. There is no citation quota.
+
 ## Resume and refresh
 
 Resume only the intended group. Preserve independent investigations in separate folders. Recheck identity, dates, versions, team and announcements on refresh. When any input changes, compare with the last snapshot, revisit affected statements and omissions, then update the evidence line from `--check`. Never silently relink a stale draft. For pre-refactor workspaces keep old files read-only and bring verified original observations into a fresh folder.

@@ -29,9 +29,21 @@ def example(directory):
     write_files(directory, files)
 
 
-def compile_report(files, lab_id, check=False):
+def citation_review(sources, works, citations):
+    """Index private evidence keys, never the deduplicated reader links."""
+    lines = {key: set() for key in sources}
+    for marker in citations:
+        for key in marker["keys"]:
+            lines[key].add(marker["line"])
+    papers = [{"candidates": w["source_candidate_ids"],
+               "draft_lines": {key: sorted(lines[key]) for key in w["passages"]}}
+              for w in works if "passages" in w]
+    return {"uncited": [key for key in sources if not lines[key]], "papers": papers}
+
+
+def compile_report(files, lab_id, *, mode=None):
     lab, sources, checks = collect(files, lab_id)
-    if check:
+    if mode == "check":
         print(json.dumps(checks, ensure_ascii=False, indent=2))
         print("First line of draft.md after reviewing the evidence:")
         print(header(files))
@@ -44,12 +56,15 @@ def compile_report(files, lab_id, check=False):
     if first.strip() != header(files):
         raise ValueError(STALE)
     documents, citations = render(lab, sources, body)
+    if mode in ("check", "build"):
+        print("Review uncited evidence and reread each cited paper for missing findings and limits.")
+        print(json.dumps(citation_review(sources, checks["works"], citations)))
     record = {"inputs": digest(files), "outputs": digest(documents), "citations": citations}
     return lab, documents, record
 
 
-def save(directory, files):
-    _, documents, record = compile_report(files, directory.name)
+def save(directory, files, *, mode=None):
+    _, documents, record = compile_report(files, directory.name, mode=mode)
     versions = directory / "snapshots"
     versions.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
@@ -122,11 +137,11 @@ def main():
             example(folder)
         files = snapshot(folder)
         if args.check:
-            compile_report(files, folder.name, check=True)
+            compile_report(files, folder.name, mode="check")
         elif args.export_reader:
             print("Reader:", export_reader(folder, files, args.history))
         else:
-            report = save(folder, files)
+            report = save(folder, files, mode="build")
             print("Read before export:", report / "report.md", report / "report.html", sep="\n")
     except (OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
         message = "Check local paths, input types and required fields."

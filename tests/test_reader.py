@@ -44,7 +44,8 @@ class Reader(DossierCase):
                 for path in archive.namelist():
                     data = archive.read(path)
                     self.assertEqual(data, (self.reader / path).read_bytes())
-                    for private in (marker, b"evidence_id", b"{{", b"draft.md", b"notice_review", b".jsonl"):
+                    for private in (marker, b"evidence_id", b"{{", b"draft.md", b"notice_review", b".jsonl",
+                                    b"draft_lines", b"uncited", b"paper:1"):
                         self.assertNotIn(private, data)
 
     def test_swapped_links_or_changed_inputs_cannot_replace_reader(self):

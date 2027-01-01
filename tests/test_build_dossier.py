@@ -43,17 +43,33 @@ class DossierCase(unittest.TestCase):
 
 
 class BuildDossier(DossierCase):
+    def review(self, *flags):
+        return next(json.loads(line) for line in self.invoke(*flags).splitlines() if '"uncited"' in line)
+
     def test_portable_cli_and_read_only_check(self):
         self.cli = shutil.copytree(SKILL, self.workspace / "skill") / "scripts/build_dossier.py"
         shutil.rmtree(self.folder)
         self.invoke("--example")
         self.invoke("--example", fail=True)
         before = {p: p.read_bytes() for p in self.folder.rglob("*") if p.is_file()}
-        self.invoke("--check")
+        review = self.review("--check")
+        self.assertFalse(review["uncited"])
+        self.assertTrue(review["papers"])
         self.assertEqual(before, {p: p.read_bytes() for p in self.folder.rglob("*") if p.is_file()})
         self.invoke("--export-reader")
         self.assertEqual(snapshot(self.folder), self.files)
         self.assertTrue((self.reader / "report.html").is_file())
+
+    def test_private_review_distinguishes_papers_and_individual_passages(self):
+        body = "Origins. {{paper:1 paper:1}}\nRoles. {{paper:1}}\nOpenings. {{site:4}}"
+        (self.folder / "draft.md").write_bytes(self.compose(self.files, body)["draft.md"])
+        review = self.review("--check")
+        self.assertCountEqual(review["uncited"], ["site:1", "site:2", "site:3", "site:5",
+                                                  "paper:2", "paper:3", "grant:1"])
+        lines = {tuple(w["candidates"]): w["draft_lines"] for w in review["papers"]}
+        self.assertEqual(lines, {(1,): {"paper:1": [2, 3], "paper:2": []}, (2,): {"paper:3": []}})
+        self.assertEqual(review, self.review())
+        self.invoke("--export-reader")
 
     def test_rewrite_reorder_and_focus_without_model_fields(self):
         first = "Rolling review. {{site:4 site:5}}"
