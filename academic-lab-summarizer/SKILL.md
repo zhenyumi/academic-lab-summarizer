@@ -3,7 +3,7 @@ name: academic-lab-summarizer
 description: Investigate a known academic lab or PI from an official URL or supplied public materials. Use for a sourced report or focused question about research, representative papers, PI training, team, funding or openings, and for refreshes or private exports.
 ---
 
-# Academic Lab Summarizer
+# Academic Lab Summarizer V5.0
 
 Write and edit the report yourself. Use the offline scripts to check observations, reconcile duplicate records, bind citations and export the text you wrote. They cannot determine what a result means or whether the report is ready.
 

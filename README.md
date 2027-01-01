@@ -1,4 +1,4 @@
-# Academic Lab Summarizer
+# Academic Lab Summarizer V5.0
 
 [中文说明](README.zh-CN.md)
 
@@ -26,6 +26,6 @@ Follow [the workflow](academic-lab-summarizer/SKILL.md), [evidence format](acade
 
 Keep the workspace private and outside Git. Use `--check` for citation keys and the evidence stamp. Write `draft.md` yourself. Run the CLI with the lab directory alone to save a snapshot. The build lists uncited evidence and shows where each paper's excerpts appear in the draft. Revisit the original findings and limits even when all excerpts are cited. Read the result, revise and rebuild before exporting. Only the reading directory or selected files in it are for delivery. Add `--history` to export earlier snapshots of this group.
 
-Preserve old reports as read-only. Start a new workspace with original, rechecked observations. This release removes automated theme and report generation, the old preparation and finalization flags, and legacy snapshot replay.
+When upgrading from V4.1 or earlier, keep old reports read-only and recheck the original observations in a new workspace. V5.0 removes automated theme and report generation, the old preparation and finalization flags, and legacy snapshot replay.
 
 [MIT license](LICENSE)
