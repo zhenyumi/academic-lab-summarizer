@@ -3,7 +3,7 @@ name: academic-lab-summarizer
 description: Investigate a known academic lab or PI from an official URL or supplied public materials. Use for a sourced report or focused question about research, representative papers, PI training, team, funding or openings, and for refreshes or private exports.
 ---
 
-# Academic Lab Summarizer V5.0
+# Academic Lab Summarizer V5.1
 
 Write and edit the report yourself. Use the offline scripts to check observations, reconcile duplicate records, bind citations and export the text you wrote. They cannot determine what a result means or whether the report is ready.
 
@@ -27,20 +27,20 @@ out="<private workspace>/lab_summaries/<lab_id>"
 python3 "$cli" "$out" --check
 ~~~
 
-Read the inventory and original passages. Before drafting, note privately which findings, contradictions and limits would change the answer. Resolve discrepancies before accepting an attribution or a date. Continue while a safe check could materially change the answer. If interrupted, keep the next useful step private and identify an interim result to the user.
+Read the inventory and original passages. Privately identify findings, contradictions and limits that could change the answer. Resolve attribution and dates. Continue while a safe check could materially change the answer. If interrupted, keep the next step private and identify an interim result to the user.
 
 ## Write the report
 
-Write `draft.md` in the requested language. Copy the evidence line from the check, then use paragraphs with source markers as shown in [the input guide](references/input.md#draft). Choose the order, depth and headings. Give the reader the main answer early. A single paragraph can answer a focused request.
+Write `draft.md` in the requested language with the evidence line and [citation markers](references/input.md#draft). Lead with what the reader came to learn. Choose the order, depth and headings. A single paragraph can answer a focused request.
 
-- Explain the group's scientific question and how the evidence changed it. Select papers for what they illuminate. Weave the comparison, key observation, interpretation and consequential limit into connected prose. Let one result motivate the next question. Describe when a project began and what the current group added if attribution matters.
-- For recruitment, give the dated offer, important conditions and what is still known about availability. Distinguish original headcount from remaining places. Describe funding and team roles only as far as documented. Mention a gap once, where it changes a decision.
-- Give each fact one home. Connect related evidence and cite together where the scope is clear. Keep search logs, status labels, confidence grades, source excerpts, reviewer identity and routine caveats private. Leave out empty sections, boilerplate and duplicate inventories. Include a bibliography or detailed methods only when useful or requested.
+- Select work that explains the group's distinctive question, an advance or a change of direction. Show why a comparison, argument or design matters, what it reveals and which interpretation survives. Connect papers only where the evidence warrants it. Credit earlier and current teams where the distinction matters.
+- Give each fact one home. Cite a coherent passage once when the scope is clear. For pivotal or surprising results, work a verified figure, table, section or page into the prose when it helps the reader find the evidence. Let questions and interpretation flow without repeated citations.
+- Keep people, funding and openings concise. Give the dated terms and application route when useful. Separate advertised headcount from known vacancies. Mention uncertainty once where it affects a decision. Omit empty sections, status labels, routine disclaimers and the investigation log.
 
 ## Read, revise and deliver
 
-1. Build with `python3 "$cli" "$out"`. Check decisive claims against their exact sources, versions, numbers and timing. Compare the report with your notes and the [private citation review](references/input.md#draft). Consider uncited evidence and return to each cited paper, even when every excerpt is cited. Look for [findings that change the interpretation](references/review.md#what-changes-the-answer). Correct material omissions and misleading citations.
-2. Read the entire generated report from title through sources as a reader. Remove repetition, filler and mechanical labels. Check that the main questions are answered and essential qualifications survived editing. After edits rebuild, revisit the affected evidence and reread the result. Inspect the layout and links of each requested format.
-3. Run `python3 "$cli" "$out" --export-reader` and inspect the actual reading files. Add `--history` only for requested same-group history. Deliver only requested reading files privately. Keep snapshots and bindings private. Never claim independent review or retrieval you did not perform.
+1. Run `python3 "$cli" "$out"`. Open the private [bindings](references/input.md#draft). Read each passage against its own evidence, including separate claims on one line. Check numbers, attribution and timing. Inspect text without sources for new facts. Reverse the check by revisiting unused evidence and [each cited work](references/review.md#what-changes-the-answer) for material omissions.
+2. Read the generated report from title through sources. Can a reader explain what changed and why? When a citation repeats, combine closely related points where the support stays clear. Cut filler and repeated conclusions. Preserve decisive qualifications. Inspect layout and links. Fix the draft or evidence, rebuild and reread after edits.
+3. Run `python3 "$cli" "$out" --export-reader` (add `--history` only on request). Open the actual exported files. Deliver the requested files unchanged from `reader/<lab_id>/`. Verify any renamed or copied file against the printed SHA-256. Keep snapshots, checksums and review notes private.
 
-Use only supplied public evidence if safe retrieval is unavailable. Without local execution give a sourced draft and disclose the missing validation separately. For an explicit fictional demonstration only, run `--example` on an empty `lab_summaries/example-lab-001`. Never mix examples into live research.
+If safe retrieval is unavailable, use only supplied public evidence. Without local execution give a sourced draft and disclose the missing validation separately. Never claim a check you skipped. Only for an explicit fictional demo, use `--example` on an empty `lab_summaries/example-lab-001`. Never mix examples into live research.

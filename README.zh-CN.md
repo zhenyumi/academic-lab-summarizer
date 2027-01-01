@@ -1,4 +1,4 @@
-# Academic Lab Summarizer V5.0
+# Academic Lab Summarizer V5.1
 
 [English](README.md)
 
@@ -24,8 +24,8 @@ python3 -m unittest discover -s tests
 
 按[工作流程](academic-lab-summarizer/SKILL.md)收集[公开证据](academic-lab-summarizer/references/input.md)，结合[阅读要点](academic-lab-summarizer/references/review.md)判断归属和适用范围。每次查询前检查[访问权限](academic-lab-summarizer/references/access.md)。只用调查对象的公开信息，不使用申请者的身份或求职材料，不联系任何人。
 
-在仓库外的私人目录工作。运行 `--check` 获取可用引用和证据标记。模型撰写 `draft.md`，只传实验室目录运行脚本即可保存快照。生成时会列出未引用的证据，并按论文标出各条摘录在草稿中的引用位置。即使所有摘录都已引用，仍须对照原文检查是否漏掉关键发现和限制。通读、修改并重新构建后再导出。仅交付阅读目录中的所需文件。导出时加 `--history` 可包括同一实验室的早期快照。
+在仓库外的私人目录运行 `--check` 获取可用引用和证据标记。撰写 `draft.md` 后，只传实验室目录运行脚本，生成快照。用私有的 `bindings.json` 逐处对照正文与原文摘录。同一段内的不同引文可以分别核对。检查无引文的文字是否引入了新事实。即使所有摘录都已引用，也要回看原文，查找可能改变结论的遗漏。
 
-从 V4.1 或更早版本升级时，旧报告可继续阅读。重新调查时请用新目录，核对原始材料后再导入。V5.0 移除了自动主题和正文生成、旧版审稿准备与定稿参数，以及旧快照的重放逻辑。
+通读全文，修改后重新构建。只交付阅读目录中的所需文件。复制文件时核对 `--export-reader` 打印的 SHA-256。加 `--history` 可导出同一实验室的历史快照。V4.1 及更早版本的报告可以保留，重新调查时请在新目录中复核原始资料。
 
 [MIT 许可](LICENSE)

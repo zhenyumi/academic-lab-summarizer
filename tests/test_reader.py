@@ -26,6 +26,24 @@ class Reader(DossierCase):
             if name.endswith(".md"):
                 self.assertEqual(data.count(b"example.org/doe-lab/join"), 1)
 
+    def test_same_line_swap_changes_private_support_even_with_identical_reader_links(self):
+        def review(a, b):
+            draft = "Origins.{{paper:%d}} Result.{{paper:%d}}\nWhat follows?{{note}}" % (a, b)
+            _, docs, record = self.compile(self.compose(self.files, draft))
+            spans, evidence = record["review"]["spans"], record["review"]["evidence"]
+            self.assertEqual(spans[-1]["keys"], [])
+            self.assertIn(b"What follows?", docs["report.md"])
+            return docs, {s["text"]: evidence[s["keys"][0]] for s in spans if s["keys"]}
+
+        docs, paired = review(1, 2)
+        same, swapped = review(2, 1)
+        self.assertEqual(docs, same)
+        self.assertEqual(paired["Result."], swapped["Origins."])
+        self.assertNotEqual(paired["Result."]["locator"], swapped["Result."]["locator"])
+        for data in docs.values():
+            self.assertNotIn(paired["Result."]["snippet"].encode(), data)
+            self.assertNotIn(b"{{note}}", data)
+
     def test_only_chosen_lab_and_explicit_history_reach_zip(self):
         marker = b"UNRELATED-PRIVATE"
         (self.folder / "other.md").write_bytes(marker)

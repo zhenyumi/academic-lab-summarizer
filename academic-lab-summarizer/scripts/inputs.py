@@ -111,7 +111,7 @@ def site_sources(files, lab, sources):
         for method in row.get("methods", []):
             if method.get("verified") and (not method.get("quote") or method["quote"] not in row["snippet"]):
                 raise ValueError("Verify the method against this excerpt")
-        sources[f"site:{row['evidence_id']}"] = (url, pages[url])
+        sources[f"site:{row['evidence_id']}"] = (url, pages[url], row)
         usable.append(row)
     return usable
 
@@ -144,7 +144,7 @@ def paper_sources(files, lab, sources):
             if versions.setdefault(url, passage["source_version"]) != passage["source_version"]:
                 raise ValueError("Use distinct original URLs for different paper versions")
             key = f"paper:{passage['evidence_id']}"
-            sources[key] = (url, item["title"])
+            sources[key] = (url, item["title"], passage)
             eligible[cid][key] = cid
     return works
 
@@ -161,7 +161,7 @@ def collect(files, lab_id):
     checks = summarize(lab, site, grants, list(rows(files, "funding_search_log", lab)))
     for row in grants or []:
         required(row, "title", "source_url", "snippet")
-        sources[f"grant:{row['record_id']}"] = (row["source_url"], row["title"])
+        sources[f"grant:{row['record_id']}"] = (row["source_url"], row["title"], row)
     fields = ("work_id", "match_tier", "source_candidate_ids", "team_only", "author_identity",
               "research_stage", "lab_contribution", "author_rank", "author_roles", "preprint_date",
               "preprint_date_status", "publication_notice", "resources", "passages")

@@ -54,14 +54,14 @@ def render(lab, sources, body):
     byline = " · ".join([plain(lab["pi_name"]), plain(lab["institution"])])
     markdown = ["# " + md(title), md(byline + " · " + date)]
     html = [f"<header><h1>{escape(title)}</h1><p>{escape(byline)}　<time>{date}</time></p></header>"]
-    refs, bindings = {}, []
+    refs, bindings, spans = {}, [], []
 
     def cite(keys, line):
         if not keys or any(key not in sources for key in keys):
             raise ValueError(f"draft.md line {line}: missing or ineligible citation. Check the source inventory")
         ids = {}
         for key in keys:
-            url, label = sources[key]
+            url, label, _ = sources[key]
             if not safe_public_url(url):
                 raise ValueError("Unsafe citation destination")
             number, _ = refs.setdefault(url, (len(refs) + 1, plain(label)))
@@ -90,13 +90,19 @@ def render(lab, sources, body):
         parts = re.split(r"\{\{([^{}]*)\}\}", content)
         if len(parts) == 1 or not parts[0].strip():
             raise ValueError(f"draft.md line {n}: write a passage with its supporting citation")
+        # Only a terminal note can disappear without joining unchecked text.
+        if not parts[-1] and parts[-2].strip() == "note" and parts[-3].strip():
+            parts = parts[:-2]
         m, h = [], []
         for i, part in enumerate(parts):
             if i % 2:
-                a, b = cite(part.split(), n)
+                keys = part.split()
+                a, b = cite(keys, n)
+                spans[-1]["keys"].extend(keys)
             else:
                 if part.strip():
                     plain(part)
+                    spans.append(dict(line=n, text=part.strip(), keys=[]))
                 a, b = md(part), escape(part)
             m.append(a)
             h.append(b)
@@ -118,7 +124,7 @@ def render(lab, sources, body):
     html.append("</ol></footer>")
     markdown.extend(["## " + label, "\n".join(items), "\n".join(definitions)])
     outputs = {"report.md": "\n\n".join(markdown) + "\n", "report.html": page(title, lang, "\n".join(html))}
-    return {k: v.encode() for k, v in outputs.items()}, bindings
+    return {k: v.encode() for k, v in outputs.items()}, bindings, spans
 
 
 def _install(stage: Path, destination: Path) -> None:
@@ -172,7 +178,8 @@ def export(destination, lab, reports):
                 path.write_bytes(data)
                 bundle.writestr(name, data)
         with ZipFile(archive) as bundle:
-            if bundle.namelist() != list(files) or any(bundle.read(k) != v for k, v in files.items()):
-                raise ValueError("Archive verification failed")
+            if bundle.namelist() != list(files) or any(
+                    bundle.read(k) != v or (stage / k).read_bytes() != v for k, v in files.items()):
+                raise ValueError("Reader file verification failed")
         _install(stage, destination)
     return destination / "reader.zip"

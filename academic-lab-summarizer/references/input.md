@@ -40,9 +40,11 @@ Use `funding_search_log.jsonl` for attempts. Match record_ids to the same source
 
 Run `--check` to inspect the usable keys and reconciled records. Write `draft.md` starting with the exact evidence line printed by that check. It binds all observations, including contrary and negative evidence. The line stays private. Edits to the prose need no new binding.
 
-Write each paragraph on one physical line. Optional section headings start with `## ` or `### ` and list items with `- `. Use plain text. Put `{{site:1}}` after the supported passage. Group compatible keys as `{{paper:1 paper:2}}`. Place separate markers close to claims with different support. Cite every paragraph or list item. Leave URLs to the exporter. Use a short question or topic for a heading. See [a fictional draft body](../examples/draft.sample.md) for syntax only.
+Use plain text, one paragraph per line. Headings (`## ` or `### `) name topics or questions. Use `- ` for list items. Leave URLs to the exporter. See [a fictional draft](../examples/draft.sample.md).
 
-With a valid draft, both `--check` and a build show a private citation review. `uncited` lists unused eligible keys across all sources. Each paper groups linked candidates. Its `draft_lines` maps each excerpt to lines in `draft.md`. An empty list means an unused excerpt, an empty map means no usable reading. Use the candidate and source version on the original record when comparing passages. A line number shows citation placement only. Leave duplicates and irrelevant details out. There is no citation quota.
+Put a marker after the passage it supports. A passage may span several sentences. Group compatible keys as `{{paper:1 paper:2}}`. Where support changes, write `First claim.{{site:1}} Second claim.{{grant:1}}`. For a separate question, transition or inference from nearby evidence with no new facts, end the paragraph with `{{note}}`. The marker disappears, the text stays public. Keep private notes outside the draft. At least one real citation is required.
+
+With a draft, `--check` and the build list unused eligible keys, excerpts by work and ordered spans as [line, keys]. In the snapshot's `bindings.json`, compare `review.spans` with `review.evidence` by key. Check dates and authorship against the linked candidate or original notice. Each span runs from the previous marker or line start. Empty keys flag author text or a trailing passage to inspect. The same reader link may stand for distinct excerpts. A match establishes placement only. Keep irrelevant details out even if uncited.
 
 ## Resume and refresh
 

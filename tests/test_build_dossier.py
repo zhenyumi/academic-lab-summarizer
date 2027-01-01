@@ -1,4 +1,5 @@
 """The actual offline CLI and the evidence contract, with the bundled fictional lab."""
+from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
@@ -56,9 +57,10 @@ class BuildDossier(DossierCase):
         self.assertFalse(review["uncited"])
         self.assertTrue(review["papers"])
         self.assertEqual(before, {p: p.read_bytes() for p in self.folder.rglob("*") if p.is_file()})
-        self.invoke("--export-reader")
+        receipt = self.invoke("--export-reader")
         self.assertEqual(snapshot(self.folder), self.files)
-        self.assertTrue((self.reader / "report.html").is_file())
+        for name in ("report.md", "report.html", "reader.zip"):
+            self.assertIn(sha256((self.reader / name).read_bytes()).hexdigest(), receipt)
 
     def test_private_review_distinguishes_papers_and_individual_passages(self):
         body = "Origins. {{paper:1 paper:1}}\nRoles. {{paper:1}}\nOpenings. {{site:4}}"
@@ -82,7 +84,8 @@ class BuildDossier(DossierCase):
         site_only = {k: v for k, v in self.files.items() if k.startswith("lab_")}
         self.compile(self.compose(site_only, "An imaging and tracking role. {{site:4}}"))
         for bad in ("", "## Heading", "Unsupported claim.", "X {{site:6}}", "X {{paper:999}}",
-                    "X {{site:4}}\nUncited.", "X {{site:4}} {{missing}}"):
+                    "X {{site:4}}\nUncited.", "X {{site:4}} {{missing}}", "Question?{{note}}",
+                    "X {{site:4}}\nNo.{{note site:4}}", "X {{site:4}}\nName@{{note}}example.org"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.compile(self.compose(self.files, bad))
 

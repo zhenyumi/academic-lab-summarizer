@@ -1,6 +1,7 @@
 """Validate local evidence, bind an authored draft and export one lab's reading files."""
 import argparse
 from datetime import datetime, timezone
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -29,16 +30,17 @@ def example(directory):
     write_files(directory, files)
 
 
-def citation_review(sources, works, citations):
+def citation_review(sources, works, spans):
     """Index private evidence keys, never the deduplicated reader links."""
     lines = {key: set() for key in sources}
-    for marker in citations:
+    for marker in spans:
         for key in marker["keys"]:
             lines[key].add(marker["line"])
     papers = [{"candidates": w["source_candidate_ids"],
                "draft_lines": {key: sorted(lines[key]) for key in w["passages"]}}
               for w in works if "passages" in w]
-    return {"uncited": [key for key in sources if not lines[key]], "papers": papers}
+    return {"uncited": [key for key in sources if not lines[key]], "papers": papers,
+            "spans": [[s["line"], s["keys"]] for s in spans]}
 
 
 def compile_report(files, lab_id, *, mode=None):
@@ -55,11 +57,15 @@ def compile_report(files, lab_id, *, mode=None):
     first, _, body = files["draft.md"].decode("utf-8-sig").partition("\n")
     if first.strip() != header(files):
         raise ValueError(STALE)
-    documents, citations = render(lab, sources, body)
+    documents, citations, spans = render(lab, sources, body)
     if mode in ("check", "build"):
         print("Review uncited evidence and reread each cited paper for missing findings and limits.")
-        print(json.dumps(citation_review(sources, checks["works"], citations)))
-    record = {"inputs": digest(files), "outputs": digest(documents), "citations": citations}
+        print(json.dumps(citation_review(sources, checks["works"], spans)))
+    record = {"format": 2, "inputs": digest(files), "outputs": digest(documents), "citations": citations}
+    fields = ("source_url", "candidate_id", "source_version", "reading_level", "locator",
+              "selector_or_offset", "posted_date", "last_verified_date", "snippet")
+    evidence = {key: {f: row[f] for f in fields if f in row} for key, (_, _, row) in sources.items()}
+    record["review"] = {"spans": spans, "evidence": evidence}
     return lab, documents, record
 
 
@@ -72,7 +78,7 @@ def save(directory, files, *, mode=None):
         (stage / "evidence").mkdir(parents=True)
         write_files(stage / "evidence", files)
         write_files(stage, documents)
-        (stage / "bindings.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        (stage / "bindings.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         if snapshot(directory) != files:
             raise ValueError(STALE)
         target = versions / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
@@ -108,7 +114,11 @@ def export_reader(directory, files, history):
             lab = previous
         elif any(previous[k] != lab[k] for k in IDENTITY):
             raise ValueError("Different lab in report history")
-        if (json.loads(paths[0].read_text(encoding="utf-8")) != record
+        archived = json.loads(paths[0].read_text(encoding="utf-8"))
+        if "format" not in archived:  # V5.0 snapshots predate the passage review.
+            record.pop("format")
+            record.pop("review")
+        if (archived != record
                 or digest({p.name: p.read_bytes() for p in paths[1:]}) != record["outputs"]):
             raise ValueError("Snapshot changed. Rebuild from the private observations and draft")
         reports.append((previous["as_of"], documents))
@@ -139,10 +149,13 @@ def main():
         if args.check:
             compile_report(files, folder.name, mode="check")
         elif args.export_reader:
-            print("Reader:", export_reader(folder, files, args.history))
+            archive = export_reader(folder, files, args.history)
+            print("Reader:", archive)
+            for path in (archive.with_name("report.md"), archive.with_name("report.html"), archive):
+                print(sha256(path.read_bytes()).hexdigest(), path.name)
         else:
             report = save(folder, files, mode="build")
-            print("Read before export:", report / "report.md", report / "report.html", sep="\n")
+            print("Read before export:", report / "bindings.json", report / "report.md", report / "report.html", sep="\n")
     except (OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
         message = "Check local paths, input types and required fields."
         if type(exc) is ValueError:

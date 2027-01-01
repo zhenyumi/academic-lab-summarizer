@@ -32,6 +32,6 @@ Use the issuing funder or an institutional award record. Choose registries appro
 
 ## What changes the answer?
 
-For each cited paper, compare the draft with the available original results and discussion, or the abstract when access is limited. Ask what else the study found that would change the reader's understanding. An excerpt can support multiple findings. A null comparison, competing explanation or result in a different population may narrow the main claim. Check these even within a cited excerpt. If a decisive finding was never recorded, add its passage and recheck the draft.
+Read both ways. From prose to source, test the strongest alternative explanation. Does the specific version and passage support the whole claim, including the comparison, magnitude, scope and degree of certainty? Use a precise locator where available. An abstract cannot support an unseen figure.
 
-Compare the strongest alternative reading with the underlying passage. If a material conflict survives, cite both sides and explain the consequence once. If an additional search would only duplicate what is known, finish. Keep unsuccessful tool calls and work still in progress out of the reader's narrative.
+From source to prose, revisit the relevant passages, assumptions and limitations of each cited work, or the abstract when access is limited. What would change the reader's conclusion if left out? Check even fully cited excerpts for a second outcome, a reversal under different conditions or a necessary assumption. Add missing evidence and recheck. Acknowledge a material unresolved conflict once with both sources. Stop when further checks would only repeat known evidence.

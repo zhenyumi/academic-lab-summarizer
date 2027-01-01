@@ -1,4 +1,4 @@
-# Academic Lab Summarizer V5.0
+# Academic Lab Summarizer V5.1
 
 [中文说明](README.zh-CN.md)
 
@@ -24,8 +24,8 @@ python3 -m unittest discover -s tests
 
 Follow [the workflow](academic-lab-summarizer/SKILL.md), [evidence format](academic-lab-summarizer/references/input.md) and [reading guidance](academic-lab-summarizer/references/review.md). Use only public target facts. Keep user identity and application materials out of requests and records. Check [access](academic-lab-summarizer/references/access.md) before every lookup. Never contact anyone.
 
-Keep the workspace private and outside Git. Use `--check` for citation keys and the evidence stamp. Write `draft.md` yourself. Run the CLI with the lab directory alone to save a snapshot. The build lists uncited evidence and shows where each paper's excerpts appear in the draft. Revisit the original findings and limits even when all excerpts are cited. Read the result, revise and rebuild before exporting. Only the reading directory or selected files in it are for delivery. Add `--history` to export earlier snapshots of this group.
+Work privately outside Git. Use `--check` for eligible keys and the evidence stamp. Write `draft.md`, then run the CLI with just the lab directory. In the snapshot's private `bindings.json`, review each passage against its own excerpts, including distinct citations on the same line. Check text without sources for new facts. Revisit the original works for missed findings even if every excerpt is cited.
 
-When upgrading from V4.1 or earlier, keep old reports read-only and recheck the original observations in a new workspace. V5.0 removes automated theme and report generation, the old preparation and finalization flags, and legacy snapshot replay.
+Read the full report and rebuild after edits. Deliver only the requested files from the reading directory. Compare copies with the SHA-256 values printed by `--export-reader`. Add `--history` for earlier snapshots of the same lab. For V4.1 and earlier, preserve the old reports and recheck observations in a new workspace.
 
 [MIT license](LICENSE)
