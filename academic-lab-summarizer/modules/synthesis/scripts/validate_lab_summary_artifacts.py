@@ -464,6 +464,7 @@ def _replay(runner, version, data, report, errors):
         publication_audit=data.get("publication_audit.json", {}), plan=data.get("publication_search_plan.json", {}),
         review=data.get("dossier_review.json"), funding_search_log=data.get("funding_search_log.jsonl"),
         reading_layout=layout, evidence_version=version,
+        assess_investigation="investigation" in profile or "investigation_scope" in inputs,
     )
     for key in ("signals", "summary", "summary_zh", "as_of", "overall_position_signal", "postdoc_position_signal"):
         if signals.get(key) != expected_signals[key]:

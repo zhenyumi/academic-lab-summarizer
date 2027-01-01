@@ -1,7 +1,42 @@
 """Reconcile the local search log and saved source rows without contacting a service."""
 from collections import defaultdict
 from datetime import date
+from pathlib import Path
 import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+try:
+    from privacy import check_access_fields, safe_public_url
+finally:
+    sys.path.pop(0)
+
+
+def _check_source(value, label):
+    # Do not let a new source impersonate one of the work ID namespaces.
+    if (not isinstance(value, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", value)
+            or value in ("doi", "pmid", "openalex_id", "title")):
+        raise ValueError(f"{label} requires a public source slug")
+
+
+def _scope(row, key, label):
+    """Legacy untagged rows have author scope and no_results meant a complete check."""
+    explicit = "scope_complete" in row or "channel" in row
+    scope = row.get("scope", None if key or explicit else "author")
+    if scope not in ("author", "work", "discovery"):
+        raise ValueError(f"{label} requires scope author, work or discovery")
+    complete = row.get("scope_complete", False)
+    if type(complete) is not bool:
+        raise ValueError(f"{label} scope_complete must be a boolean")
+    if complete and row["outcome"] not in ("success", "no_results"):
+        raise ValueError(f"{label} a failed or skipped search cannot be complete")
+    if row["outcome"] == "no_results" and explicit and not complete:
+        raise ValueError(f"{label} no_results requires a completed search")
+    state = row.get("rate_limit_state")
+    if (isinstance(state, dict) and state.get("failure_reason")
+            and (complete or row["outcome"] == "no_results")):
+        raise ValueError(f"{label} resolve the recorded failure before claiming completion")
+    return scope
 
 
 def check_id(value, label):
@@ -28,7 +63,12 @@ def reconcile(plan, raw, log, sources):
     all_ids = defaultdict(set)
     for i, row in enumerate(raw, 1):
         source = row["source_db"]
-        key = _key(row, source, current, f"publication_candidates.jsonl row {i}")
+        label = f"publication_candidates.jsonl row {i}"
+        _check_source(source, label)
+        if source not in sources and (row.get("source_validation_status") != "verified"
+                                      or not safe_public_url(row.get("source_url"))):
+            raise ValueError(f"{label} requires a verified public record for a supplementary source")
+        key = _key(row, source, current, label)
         all_ids[source].add(row["candidate_id"])
         if key:
             results[key].add(row["candidate_id"])
@@ -38,15 +78,15 @@ def reconcile(plan, raw, log, sources):
     logged = set()
     for i, row in enumerate(log, 1):
         label = f"publication_search_log.jsonl row {i}"
-        if not isinstance(row, dict) or not isinstance(row.get("source"), str) or row["source"] not in sources:
+        if not isinstance(row, dict):
             raise ValueError(f"{label} invalid source")
+        _check_source(row.get("source"), label)
+        check_access_fields(row, label)
         source, outcome = row["source"], row.get("outcome")
         if outcome not in ("success", "no_results", "skipped", "rate_limited", "timeout", "error"):
             raise ValueError(f"{label} invalid outcome")
         key = _key(row, source, current, label)
-        scope = row.get("scope", None if key else "author")
-        if scope not in ("author", "work"):
-            raise ValueError(f"{label} requires scope author or work")
+        scope = _scope(row, key, label)
         accessed = row.get("accessed", "")
         if key or "accessed" in row:
             try:
@@ -76,9 +116,10 @@ def reconcile(plan, raw, log, sources):
         # Legacy logs can omit dates. In that case preserve their append order.
         return max(history) if all(attempt[0] for attempt in history) else history[-1]
 
-    for source in sources:
-        author, work = attempts[source, "author"], attempts[source, "work"]
-        chosen = author or work
+    extra = sorted((logged | set(all_ids)) - set(sources))
+    for source in [*sources, *extra]:
+        author, work, discovery = (attempts[source, kind] for kind in ("author", "work", "discovery"))
+        chosen = author or work or discovery
         fields = {}
         ids = all_ids[source] if not current else set()
         entry = {}
@@ -88,6 +129,8 @@ def reconcile(plan, raw, log, sources):
                 ids = results[key]
             elif entry["outcome"] != "success":
                 ids = set()
+            elif author and entry.get("scope_complete") and len(author + work + discovery) > 1:
+                raise ValueError("Link repeated searches with run_id and search_id before claiming author coverage")
             elif not ids:
                 raise ValueError(
                     f"publication_search_log.jsonl: {source} reports success but has no rows in "
@@ -95,13 +138,16 @@ def reconcile(plan, raw, log, sources):
                 )
             elif entry.get("result_count", len(ids)) != len(ids):
                 raise ValueError("publication_search_log.jsonl result_count differs from saved candidates")
-            fields.update({k: entry[k] for k in ("run_id", "search_id", "accessed") if k in entry})
-            fields["scope"] = "author" if author else "work"
+            fields.update({k: entry[k] for k in ("run_id", "search_id", "accessed", "channel",
+                                                "access_mode", "scope_complete") if k in entry})
+            fields["scope"] = entry.get("scope", "author")
         if source in logged or (current and all_ids[source]):
             fields["author_search_outcome"] = entry["outcome"] if author else "not_activated"
             fields["work_lookups"] = len(work)
             if work:
                 fields["work_lookup_outcome"] = latest(work)[2]["outcome"]
-            active = set().union(*(results[k] for _, _, _, k in author + work)) if current else ids
+            if discovery:
+                fields["discovery_searches"] = len(discovery)
+            active = set().union(*(results[k] for _, _, _, k in author + work + discovery)) if current else ids
             fields["historical_candidates"] = len(all_ids[source] - active)
         yield source, entry, ids, fields

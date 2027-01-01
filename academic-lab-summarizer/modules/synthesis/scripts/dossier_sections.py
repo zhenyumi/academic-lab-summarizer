@@ -99,6 +99,10 @@ def sections(profile, positions):
                 if scope:
                     detail.append(("作者检索　" + translation(scope.replace("_", " ")) if zh else
                                    "Author search — " + scope.replace("_", " ")))
+                if scope == "success" and item.get("scope_complete") is False:
+                    detail.append("作者范围未查完" if zh else "Author scope incomplete")
+                if item.get("discovery_searches"):
+                    detail.append(("线索检索 " if zh else "Discovery searches ") + str(item["discovery_searches"]))
                 if item.get("work_lookups"):
                     detail.append(("单篇查询 " if zh else "Work lookups ") + str(item["work_lookups"]))
                 add(item["source"].replace("_", " ").title(), join(*detail))
@@ -244,6 +248,10 @@ def sections(profile, positions):
         result["findings"][1][:] = routed.pop("findings", [])
         for target, rows in routed.items():
             result[target][1][:0] = rows
+    for item in profile.get("investigation", {}).get("items", []):
+        if item["text"]:
+            result[item["section"]][1].append((join(item["label"], item["caption"]), item["text"],
+                                                 item["evidence_refs"], []))
     return result
 
 

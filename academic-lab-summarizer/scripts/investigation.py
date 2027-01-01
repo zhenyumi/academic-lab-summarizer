@@ -1,10 +1,11 @@
-"""Offline triage of a validated snapshot. Advice never changes evidence or eligibility."""
+"""Review the requested scope separately from technical checks and search coverage."""
 from datetime import date
 
 
 # Only controlled text and validated integer row references can reach the diagnostic.
 # A page, free-text review or source name must never turn into an instruction.
 HINTS = {
+    "research": "Compare stated projects with dated work. Separate plans, current results and training work.",
     "review": "Use --prepare-dossier-review to see current source stamps. Recheck every affected claim "
               "against the original before updating its stamp. Keep unsupported claims out.",
     "conflict": "Compare the disputed claim with the dated originals. Check whether both describe the same "
@@ -36,6 +37,21 @@ INDEXES = {"pubmed": "PubMed", "openalex": "OpenAlex", "semantic_scholar": "Sema
            "biorxiv": "bioRxiv"}
 UNAVAILABLE = ("skipped", "rate_limited", "timeout", "error")
 
+# The full brief has defaults, not quotas. A focused task can choose any relevant
+# branches, including new questions. These labels also keep private reminders out of exports.
+DEFAULT_SCOPE = ("career", "research", "scope", "reading", "methods", "team", "funding", "notice")
+TOPICS = {
+    "career": ("Career", "学术经历", "career"), "research": ("Research", "研究方向", "trajectory"),
+    "scope": ("Publication search", "论文检索", "coverage"), "reading": ("Paper review", "代表作", "trajectory"),
+    "team": ("People", "团队与去向", "team"), "methods": ("Methods", "技术归属", "methods"),
+    "funding": ("Funding", "资助", "funding"), "notice": ("Openings", "招聘", "positions"),
+    "identity": ("Authorship", "作者身份", "trajectory"), "version": ("Versions", "论文版本", "trajectory"),
+    "origin": ("Project origin", "项目归属", "trajectory"), "conflict": ("Conflict", "证据冲突", "coverage"),
+    "question": ("Follow-up", "补充问题", "coverage"), "review": ("Review", "复核", "coverage"),
+}
+STATES = {"open": ("Unfinished", "未完成"), "verified": ("Verified", "已核实"),
+          "exhausted": ("Checked within scope", "已充分查找"), "blocked": ("Limited access", "受限")}
+
 
 def validate_leads(leads, as_of):
     """Keep one small, private reminder per topic. Never interpolate untrusted values."""
@@ -44,13 +60,14 @@ def validate_leads(leads, as_of):
     seen = set()
     for number, item in enumerate(leads, 1):
         prefix = f"dossier_review.json leads item {number}: "
-        if not isinstance(item, dict) or item.keys() - {"branch", "status", "reason", "next_step", "as_of"}:
+        if not isinstance(item, dict) or item.keys() - {
+                "branch", "status", "reason", "next_step", "as_of", "public_note", "refs"}:
             raise ValueError(prefix + "check fields in references/review.md")
         branch = item.get("branch")
         if not isinstance(branch, str) or branch not in HINTS or branch in seen:
             raise ValueError(prefix + "use one entry per branch from references/review.md")
         seen.add(branch)
-        if item.get("status") not in ("open", "verified", "exhausted", "blocked"):
+        if not isinstance(item.get("status"), str) or item["status"] not in STATES:
             raise ValueError(prefix + "use open, verified, exhausted or blocked")
         when = item.get("as_of", as_of)
         try:
@@ -59,12 +76,99 @@ def validate_leads(leads, as_of):
             valid = False
         if not valid:
             raise ValueError(prefix + "check the date against the observation date")
-        for key in ("reason", "next_step"):
+        refs = item.get("refs", [])
+        if (not isinstance(refs, list) or not all(isinstance(k, str) and k for k in refs)
+                or (refs and "public_note" not in item)):
+            raise ValueError(prefix + "cite source keys with a public_note")
+        if item["status"] == "verified" and "public_note" in item and not refs:
+            raise ValueError(prefix + "a verified public answer needs refs")
+        for key in ("reason", "next_step", "public_note"):
             if key in item:
                 text = item[key]
                 if (not isinstance(text, str) or not text.strip() or not text.isprintable()
                         or len(text) > 240 or any(c in text for c in ("://", "<", ">", "](", "@"))):
                     raise ValueError(prefix + "keep only a short plain public note without links or contacts")
+
+
+def _version_disputed(work):
+    return (work.get("preprint_date_status") == "conflict" or
+            work.get("publication_notice", {}).get("kind") == "correction_pending")
+
+
+def _notice_disputed(signal):
+    return signal.get("classification_reason") in ("conflicting_evidence", "ambiguous_identity", "conflicting_deadlines")
+
+
+def assess(inputs, profile, review, sources, resolved, works=(), signals=()):
+    """Project only explicit public dispositions. A private 'closed' hint proves nothing."""
+    scope = inputs.get("investigation_scope", list(DEFAULT_SCOPE))
+    if (not isinstance(scope, list) or not scope or
+            any(not isinstance(k, str) or k not in TOPICS for k in scope) or len(set(scope)) != len(scope)):
+        raise ValueError("lab_summary_input.json: choose distinct investigation_scope branches from references/review.md")
+    zh = inputs.get("report_language") == "zh"
+    leads = {item["branch"]: item for item in review.get("leads", [])}
+    # A live lead beyond the initial request must be resolved or scoped out by
+    # the reviewer. It cannot silently disappear because a narrow task was chosen.
+    topics = dict.fromkeys(scope)
+    topics.update((k, None) for k, v in leads.items() if v["status"] == "open" or "public_note" in v)
+    stamps = review.get("sources", {})
+    # Absence claims also depend on added records, even when an old citation
+    # still matches. Do not silently re-approve a changed set of evidence.
+    changed = (any("public_note" in item for item in leads.values()) and
+               stamps != {key: value[0] for key, value in sources.items()})
+    if resolved["stale"] or changed:
+        topics["review"] = None
+    conflicts = set()
+    if any(f["kind"] == "conflict" for f in resolved["findings"]):
+        conflicts.add("conflict")
+    if topics.keys() & {"scope", "reading", "research", "origin", "version"} and any(map(_version_disputed, works)):
+        conflicts.add("version")
+    if "notice" in topics and any(map(_notice_disputed, signals)):
+        conflicts.add("notice")
+    topics.update(dict.fromkeys(sorted(conflicts)))
+    readings = {"work:" + r["work_id"] for r in resolved["papers"]
+                if r.get("reading_level") in ("abstract", "partial_text", "full_text")}
+    rows = []
+    for key in topics:
+        item = leads.get(key, {})
+        state, note = item.get("status", "open"), item.get("public_note", "")
+        refs = item.get("refs", [])
+        if any(r not in stamps for r in refs):
+            raise ValueError("dossier_review.json leads: check refs against the prepared source keys")
+        stale = changed or item.get("as_of", review.get("as_of")) != profile["as_of"]
+        if stale or not note or (key == "review" and resolved["stale"]):
+            state, note, refs = "open", "", []
+        if state in ("verified", "exhausted"):
+            # A verified individual work or award does not certify an entire search.
+            if ((key == "scope" and profile["publication_coverage"] != "complete") or
+                    (key == "reading" and state == "verified" and not readings.intersection(refs)) or
+                    (key == "funding" and state == "exhausted" and
+                     profile["funding_summary"]["search_coverage"] != "complete") or
+                    (key in conflicts and state == "verified")):
+                state, note, refs = "open", "", []
+        rows.append(dict(branch=key, status=state, label=TOPICS[key][zh], section=TOPICS[key][2],
+                         caption=STATES[state][zh], text=note,
+                         evidence_refs=list(dict.fromkeys(sources[r][1] for r in refs))))
+    pending = [r for r in rows if r["status"] == "open"]
+    blocked = [r for r in rows if r["status"] == "blocked"]
+    if not sources or inputs.get("identity_status", "verified") != "verified":
+        status, text = "failed", ("缺少可核实的调查基础。" if zh else "No verified basis for this investigation.")
+    elif not pending and "identity_status" not in inputs:
+        status, text = "interim", ("阶段性调查，需确认课题组身份" if zh else "Interim · confirm group identity")
+    elif pending:
+        status, text = "interim", ("阶段性调查，待核查" if zh else "Interim · still to check")
+    elif blocked:
+        status, text = "limited", ("有限调查，访问受限" if zh else "Limited · access constraints")
+    else:
+        status, text = "complete", ("已完成指定范围调查" if zh else "Reviewed within the stated scope")
+    if status != "failed" and (pending or "identity_status" in inputs):
+        def labels(items):
+            return ("、" if zh else ", ").join(r["label"] for r in items)
+
+        text += " · " + labels(pending or blocked or rows)
+        if pending and blocked:
+            text += ("。访问受限 · " if zh else ". Limited access · ") + labels(blocked)
+    return {"status": status, "summary": text, "items": rows}
 
 
 def _scope_hint(sources):
@@ -123,11 +227,9 @@ def recommend(profile, works, signals, review):
                 yield item["branch"]
         if any(f.get("kind") == "conflict" for f in profile.get("findings", [])):
             yield "conflict"
-        if first("notice", (s for s in signals if s.get("classification_reason") in
-                            ("conflicting_evidence", "ambiguous_identity")), "signal_id"):
+        if first("notice", filter(_notice_disputed, signals), "signal_id"):
             yield "notice"
-        if first("version", (w for w in works if w.get("preprint_date_status") == "conflict"
-                             or w.get("publication_notice", {}).get("kind") == "correction_pending")):
+        if first("version", filter(_version_disputed, works)):
             yield "version"
         if profile.get("publication_coverage") != "complete":
             yield "scope"
@@ -165,8 +267,22 @@ def recommend(profile, works, signals, review):
         if not signals:
             yield "notice"
 
+    assessment = profile.get("investigation")
+    if assessment and assessment["status"] == "failed":
+        return "review", "Verify the official group identity and obtain reliable public evidence before delivery."
+    unfinished = [r["branch"] for r in assessment["items"] if r["status"] == "open"] if assessment else None
+    if unfinished and "review" in unfinished:
+        return "review", hints["review"]
+    if assessment and not unfinished and assessment["status"] == "interim":
+        return "review", "Confirm the PI and institution in the official record before setting identity_status."
     for branch in options():
-        if branch not in closed:
+        if branch not in closed and (unfinished is None or branch in unfinished):
             return branch, hints[branch]
+    if unfinished:
+        for branch in unfinished:
+            if branch not in closed:
+                return branch, hints[branch]
+        return "review", ("Review the unresolved scope. Check dates, evidence and public notes. "
+                           "Keep blocked paths closed unless access changes.")
     return "finish", ("Compare the brief with the cited originals. Disclose unresolved limits and stop "
                       "unless a new source could change the conclusion.")

@@ -67,6 +67,13 @@ def generate(directory: Path, finalize_only: bool, context: dict, *, checking=Fa
     call("synthesis", "validate_lab_summary_artifacts", "--report-package", report)
     print(f"Evidence status: {manifest['overall_status']} | publication coverage: "
           f"{manifest['publication_coverage']} | funding: {manifest['funding_coverage']}")
+    assessment = read_json(directory / "lab_profile.json").get("investigation")
+    if assessment:
+        print("Investigation:", assessment["status"])
+        unfinished = [r["branch"] for r in assessment["items"] if r["status"] == "open"]
+        if unfinished:
+            print("Review remaining:", ", ".join(unfinished))
+            print("Continue if a meaningful check is possible. If interrupted, save a next step and label the result interim.")
     for step in manifest["steps"]:
         if step["status"] == "partial":
             audit_name = next(f for f in step["artifacts"] if f.endswith("_audit.json"))
@@ -108,13 +115,16 @@ def prepare_dossier(directory: Path, staged: Path, before: dict):
             if previous.get(key) != digest:
                 check_text(key, review.FILE)
                 print("Current source:", key, digest)
+        for key in previous.keys() - seed["sources"].keys():
+            check_text(key, review.FILE)
+            print("Removed source:", key)
     else:
         content = json.dumps(seed, ensure_ascii=False, indent=2) + "\n"
         check_text(content, review.FILE)
         with path.open("x", encoding="utf-8") as handle:
             handle.write(content)
         print("Created dossier_review.json with", len(sources), "source bindings.")
-    print("See references/review.md for review fields and optional private leads.")
+    print("See references/review.md for public scope decisions and private next steps.")
 
 
 def next_step(staged):
@@ -127,7 +137,7 @@ def next_step(staged):
     path = staged / review.FILE
     branch, hint = recommend(profile, works, signals, read_json(path) if path.exists() else {})
     print("Next:", f"[{branch}]", hint)
-    print("Optional only. Use a safe public source or stop. See references/review.md.")
+    print("Choose a more relevant check if needed. A hint grants no access. See references/review.md.")
     print("Self-check: trace a decisive passage into the report, then read the shortest claim "
           "against its source. Keep the same qualifiers, version and scope.")
 
@@ -170,7 +180,7 @@ def build(directory: Path, *, example: bool = False, finalize_only: bool = False
             if prepare:
                 prepare_dossier(directory, staged, before)
                 return None
-            print("READY to build. Check the evidence and disclose gaps. Rerun without --check to save a report.")
+            print("READY to build. This checks the files only. Review investigation status before delivery.")
             return None
 
         # Reserve existing package names so fast consecutive builds get distinct IDs.

@@ -18,7 +18,7 @@ Agent 负责访问公开来源，本地脚本负责检查记录并生成 Markdow
 
 ## 隐私
 
-调查仅使用目标课题组的公开信息。Agent 不得自行使用你的姓名、邮箱、单位、简历、偏好、聊天记录或已登录账号，也不会代你联系他人、投递申请或发布报告。要求身份信息、需要登录或无法隔离私人上下文的渠道一律跳过。
+调查只发送目标课题组的公开信息。不得使用你的姓名、邮箱、单位、简历、偏好或聊天记录，也不会代你联系他人、投递申请或发布报告。网页浏览和直接请求始终保持未登录。只有在你明确授权的任务范围内，才可通过[由运行平台管理认证的只读操作](academic-lab-summarizer/references/access.md)查询公开记录。查询可能关联账号、被留存或占用配额。安装本身不代表授权。不访问私人收藏，不写入账号，不启动额外付费操作。
 
 联网前由 Agent 检查请求。本地脚本会拦截常见的个人资料字段、含邮箱的查询及带凭据的链接。脚本无法识别自由文本里每个人的身份，也不能控制外部工具。具体规则见[隐私说明](academic-lab-summarizer/SKILL.md#privacy-before-every-request)。
 
@@ -34,6 +34,10 @@ python3 "$cli" "$out" --example
 ```
 
 ## 查阅调查流程
+
+Agent 根据当前问题和运行环境，从原生工具、插件、MCP 和公开材料中选择可用路径。无需自建服务、指定插件或个人密钥。访问渠道与证据原始出处分开记录。按相关性排序的论文搜索可以发现遗漏的研究，无法单独证明作者发文已查全。
+
+[调查范围复核](academic-lab-summarizer/references/review.md#decide-whether-to-deliver)将调查结果分为指定范围已完成、有限、阶段性和失败，独立于技术校验。默认涵盖学术经历、研究方向、论文与代表作、技术、团队、资助和招聘。只查单一问题时，在输入的 `investigation_scope` 中写明范围，例如 `["notice"]`。用每条线索的 `public_note` 记录有依据的回答或停止原因。重要问题仍有可行线索时继续核查，被迫中断时保留下一步。
 
 从[主流程](academic-lab-summarizer/SKILL.md)开始，按需查阅[输入格式和出错处理](academic-lab-summarizer/references/input.md)及[各学科指南](academic-lab-summarizer/references/disciplines/index.md)。三个内部模块共用同一个入口，请保留完整目录。
 

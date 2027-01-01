@@ -297,6 +297,7 @@ def build_search_plan(input_data: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "lab_id": input_data.get("lab_id"),
+        "coverage_version": 2,
         **{k: input_data[k] for k in ("publication_run_id", "as_of") if k in input_data},
         "lab_name": lab_name,
         "pi_name": pi_name,
@@ -326,10 +327,14 @@ def _source_status(plan, raw, publications, log):
     biomedical = plan.get("biomedical_relevant", False)
     active = {}
     for name, entry, ids, details in reconcile(plan, raw, log, SOURCE_TIERS):
-        meta = SOURCE_TIERS[name]
+        meta = SOURCE_TIERS.get(name, {"role": "supplementary"})
         outcome = entry.get("outcome", "not_activated")
-        if details.get("scope") != "work":
+        if details.get("scope", "author") == "author":
             active[name] = ids
+            # Saving records and checking every page are separate observations.
+            # Archived plans predate this distinction. Keep their audits replayable.
+            if outcome == "success" and ("coverage_version" in plan or "channel" in entry):
+                details.setdefault("scope_complete", False)
         if ids:
             outcome = "found_sufficient" if any(
                 p.get("match_tier") in ("confirmed", "likely")
@@ -368,7 +373,8 @@ def _source_status(plan, raw, publications, log):
         reason = "insufficient_tier1"
     covered = {s["source"] for s in sources if s["source"] in active and s["outcome"] in
                {"no_results", "found_sufficient", "found_insufficient"}}
-    searched = {s["source"] for s in sources if s.get("author_search_outcome") in ("success", "no_results")}
+    searched = {s["source"] for s in sources if s.get("author_search_outcome") in ("success", "no_results")
+                and s.get("scope_complete", True)}
     complete = primary - {"lab_website"} <= searched
     return {
         **({"run_id": plan["publication_run_id"]} if plan.get("publication_run_id") else {}),
@@ -1110,7 +1116,7 @@ def build_publication_audit(plan, raw, curated, evidence, log):
     types = Counter(p.get("publication_type", "unknown") for p in eligible)
     sufficient = _tier1_sufficient(counts["confirmed"], counts["likely"])
     sources = _source_status(plan, raw, pubs, log)
-    returned = sorted(s["source"] for s in sources["sources"] if s["candidates"] and s.get("scope") != "work")
+    returned = sorted(s["source"] for s in sources["sources"] if s["candidates"] and s.get("scope", "author") == "author")
     empty = sorted(s["source"] for s in sources["sources"] if s.get("author_search_outcome") == "no_results")
     warnings = []
     hints = []
@@ -1200,7 +1206,7 @@ def run(input_path: Path, output_dir: Path, fixture_dir: Path | None = None) -> 
             raise ValueError("Mismatched lab_id in publication inputs")
     if len({r.get("candidate_id") for r in raw}) != len(raw) or any(
         type(c.get("candidate_id")) is not int or not c.get("source_id")
-        or c.get("source_db") not in SOURCE_TIERS or not isinstance(c.get("authors"), list)
+        or not isinstance(c.get("source_db"), str) or not isinstance(c.get("authors"), list)
         or not isinstance(c.get("match_evidence"), dict) or not c.get("title")
         or "year" not in c or c.get("publication_type") not in _PUB_TYPE_RANK for c in raw
     ):

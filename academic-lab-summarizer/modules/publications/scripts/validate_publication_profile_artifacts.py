@@ -11,11 +11,6 @@ from pathlib import Path
 from typing import Any
 
 
-ALLOWED_SOURCE_DB = {
-    "openalex", "semantic_scholar", "pubmed", "crossref",
-    "arxiv", "biorxiv", "medrxiv", "lab_website",
-}
-
 ALLOWED_PUBLICATION_TYPE = {"peer_reviewed", "preprint", "unknown"}
 
 ALLOWED_MATCH_TIER = {"confirmed", "likely", "ambiguous", "rejected"}
@@ -131,8 +126,8 @@ def _validate_candidates(rows: list[dict[str, Any]]) -> list[str]:
             if cid in seen_ids:
                 errors.append(f"{label} duplicate candidate_id: {cid}")
             seen_ids.add(cid)
-        if row.get("source_db") and row["source_db"] not in ALLOWED_SOURCE_DB:
-            errors.append(f"{label} invalid source_db: {row['source_db']}")
+        if not isinstance(row.get("source_db"), str):
+            errors.append(f"{label} invalid source_db")
         if row.get("publication_type") and row["publication_type"] not in ALLOWED_PUBLICATION_TYPE:
             errors.append(f"{label} invalid publication_type: {row['publication_type']}")
         if "authors" in row and not isinstance(row["authors"], list):
@@ -179,8 +174,8 @@ def _validate_curated(data: Any, candidates: list[dict[str, Any]] | None) -> lis
             seen_ids.add(cid)
         if pub.get("match_tier") not in ALLOWED_MATCH_TIER:
             errors.append(f"{label} invalid match_tier: {pub['match_tier']}")
-        if pub.get("source_db") and pub["source_db"] not in ALLOWED_SOURCE_DB:
-            errors.append(f"{label} invalid source_db: {pub['source_db']}")
+        if not isinstance(pub.get("source_db"), str):
+            errors.append(f"{label} invalid source_db")
         if pub.get("lab_id", data.get("lab_id")) != data.get("lab_id"):
             errors.append(f"{label} mismatched lab_id")
         raw_ids = pub.get("source_candidate_ids", [cid])
@@ -322,6 +317,15 @@ def _check_observations(directory, sample, plan, raw, curated, evidence, audit, 
     if identity and (identity.get("publication_run_id") != plan.get("publication_run_id")
                      or ("as_of" in plan and identity.get("as_of") != plan["as_of"])):
         errors.append("Stale publication_search_plan.json. Check publication_run_id and as_of.")
+    if "coverage_version" in plan:
+        expected = runner["build_search_plan"](identity if identity.get("as_of") else lab)
+
+        def required(value):
+            return {s["source"] for s in value["search_sources"] if s["tier"] <= 1}
+
+        if (expected["coverage_version"] != plan["coverage_version"]
+                or expected["year_range"] != plan.get("year_range") or required(expected) != required(plan)):
+            errors.append("Stale publication_search_plan.json. Rebuild the required source scope and date range.")
     indexed = {row["candidate_id"]: row for row in raw}
     merged, _ = runner["deduplicate_candidates"](raw)
     by_work = {p["work_id"]: p for p in merged}

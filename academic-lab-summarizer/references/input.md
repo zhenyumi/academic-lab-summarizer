@@ -2,7 +2,9 @@
 
 ## Safe inputs
 
-Follow [Privacy before every request](../SKILL.md#privacy-before-every-request) before visiting the first URL. Use public information about the target only. Never use a login, email or key for a lookup. When resuming, use a separate clean working copy if older material contains private data. Keep unrelated notes outside it.
+Follow [Privacy before every request](../SKILL.md#privacy-before-every-request) before visiting the first URL. Use public target facts only. Never supply a login, email or key. Check [host-managed lookups](access.md) separately. When resuming, use a separate clean working copy if older material contains private data. Keep unrelated notes outside it.
+
+For a focused request, set `investigation_scope` to the relevant [review branches](review.md#decide-whether-to-deliver), e.g. `["notice", "funding"]`. Omit it for the full brief. Preserve the requested scope when access is poor. Keep user motivations and authorizations out of the file.
 
 The offline checks reject common user or applicant fields, contact parameters, credentials and email addresses in queries. They cannot decide who a free-text name refers to or control an external tool. Inspect each request before sending it. If a source asks for personal data, skip it. Continue with public sources and explain the gap.
 

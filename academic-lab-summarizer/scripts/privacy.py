@@ -168,6 +168,35 @@ def safe_public_url(url: str) -> bool:
         return False
 
 
+def lookup_access(operation, *, available=False, isolated=False, public_only=False,
+                  read_only=False, signed_out=None, authorized=()) -> str | None:
+    """Classify one host tool operation from independently verified facts.
+
+    Only the host can enforce isolation and manage credentials. No probing,
+    stored grants or implicit login. See references/access.md for the checks.
+    """
+    if not isinstance(operation, str) or not operation.strip():
+        return None
+    if any(flag is not True for flag in (available, isolated, public_only, read_only)):
+        return None
+    if signed_out is True:
+        return "anonymous"
+    if (signed_out is False and isinstance(authorized, (tuple, list, set, frozenset))
+            and operation in authorized):
+        return "authorized"
+    return None
+
+
+def check_access_fields(row, label):
+    """Keep optional lookup provenance paired, including on imported rows."""
+    if "channel" not in row and "access_mode" not in row:
+        return
+    channel = row.get("channel")
+    if (not isinstance(channel, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,39}", channel)
+            or row.get("access_mode") not in ("anonymous", "authorized")):
+        raise ValueError(f"{label} requires a short channel slug and access_mode anonymous or authorized")
+
+
 def public_request(url, approved_urls, *, isolated=False, signed_out=False):
     """Build an exact, anonymous, read-only request plan. No I/O or credential lookup.
 

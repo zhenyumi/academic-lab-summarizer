@@ -9,7 +9,15 @@ from contextvars import ContextVar
 from datetime import date, datetime
 import json
 import re
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+try:
+    from investigation import assess
+    from privacy import check_access_fields
+finally:
+    sys.path.pop(0)
 
 _REVIEW = runpy.run_path(str(Path(__file__).resolve().parents[3] / "scripts" / "review.py"))
 _FORMAT = runpy.run_path(str(Path(__file__).with_name("dossier_sections.py")))
@@ -1002,12 +1010,13 @@ def _record_id(value) -> bool:
 
 def validate_funding_search_log(rows, lab_id, as_of):
     """Keep only source-level results. Reject raw requests, free text errors and foreign rows."""
-    allowed = {"source", "outcome", "checked_date", "lab_id", "record_ids", "window"}
+    allowed = {"source", "outcome", "checked_date", "lab_id", "record_ids", "window", "channel", "access_mode"}
     checked = []
     for index, row in enumerate(rows or [], 1):
         error = f"Invalid funding_search_log.jsonl row {index}"
         if not isinstance(row, dict) or row.keys() - allowed:
             raise ValueError(error + " fields")
+        check_access_fields(row, error)
         name, outcome = row.get("source"), row.get("outcome")
         if not isinstance(name, str) or not re.fullmatch(r"[\w][\w .-]{0,79}", name):
             raise ValueError(error + " source")
@@ -1057,6 +1066,13 @@ def _funding_coverage(records, sources, lab_id):
             complete = False
         if not set(ids) <= by_id.keys():
             raise ValueError("Unknown funding record_id in search log")
+        # New observations must identify their actual source. A separate notice
+        # cannot fill the gap in a registry just because it names the same award.
+        if "channel" in row:
+            if row["outcome"] == "records" and not ids:
+                raise ValueError("Funding records retrieved via a channel require explicit record_ids")
+            if any(records[by_id[key]].get("source_db") != row["source"] for key in ids):
+                raise ValueError("Funding search source differs from the linked record")
         if not row.get("checked_date") or not row.get("window") or row["outcome"] not in {"records", "no_results"}:
             complete = False
         if row["outcome"] == "records":
@@ -2138,7 +2154,7 @@ def derive_profile(
     inp: dict, site_evidence: list[dict], curated: dict, pub_evidence: list[dict],
     themes: dict, *, as_of: str, discipline: dict | None, funding_records: list[dict] | None,
     publication_audit: dict, plan: dict, review=None, funding_search_log=None, reading_layout=3,
-    evidence_version=1,
+    evidence_version=1, assess_investigation=True,
 ) -> tuple[dict, dict, dict]:
     """Generate source-derived values for both synthesis and independent replay."""
     lab_id, lab_name = inp["lab_id"], inp["lab_name"]
@@ -2148,8 +2164,10 @@ def derive_profile(
     if language not in ("en", "zh"):
         raise ValueError("report_language must be en or zh")
     bindings = reading_layout == 3 and evidence_version == 1
-    sources = _REVIEW["catalog"](site_evidence, curated, funding_records, layout=reading_layout,
-                                 evidence=pub_evidence, bindings=bindings) if review is not None else {}
+    sources = {}
+    if review is not None or (bindings and assess_investigation):
+        sources = _REVIEW["catalog"](site_evidence, curated, funding_records, layout=reading_layout,
+                                     evidence=pub_evidence, bindings=bindings)
     resolved = _REVIEW["resolve"](review, lab_id, as_of, sources, curated)
     position_signals = build_position_signals(site_evidence, lab_id, as_of=as_of)
     if reading_layout == 3 and funding_search_log:
@@ -2271,6 +2289,9 @@ def derive_profile(
                     theme["description"] = "根据已有题录自动归纳，研究主题仍需结合原文复核。"
     if reading_layout == 3 and language == "zh":
         lab_profile["limitations"] = [_FORMAT["translation"](s) for s in lab_profile["limitations"]]
+    if bindings and assess_investigation:
+        lab_profile["investigation"] = assess(inp, lab_profile, review or {}, sources, resolved,
+                                              curated_list(curated), position_signals["signals"])
     _REVIEW["integrate"](lab_profile, position_signals, resolved, language, layout=reading_layout)
     return position_signals, fit_assessment, lab_profile
 

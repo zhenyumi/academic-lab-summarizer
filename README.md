@@ -18,7 +18,7 @@ The agent visits public sources. Local scripts check the records and produce Mar
 
 ## Privacy
 
-Only public target details belong in queries. The agent must never independently use the user's identity, email, affiliation, CV, preferences, chat history or signed-in accounts. It cannot contact people, submit applications or publish reports. Skip all identity requirements, signed-in sessions and channels whose outgoing context cannot be isolated.
+Send only public target details. Never use the user's identity, email, affiliation, CV, preferences or chat history. Never contact people, submit applications or publish reports. Browsing and direct requests stay signed out. If explicitly authorized for this task, an isolated [host-managed operation](academic-lab-summarizer/references/access.md) may read public records through an account. Searches may be retained or count against quota. Installation alone grants no permission. Private libraries, writes and extra charges stay out of scope.
 
 The agent checks requests before sending them. Offline checks catch common private fields, email queries and credential-bearing links. They cannot identify every person in free text or control external tools. See the [privacy rules](academic-lab-summarizer/SKILL.md#privacy-before-every-request).
 
@@ -34,6 +34,10 @@ python3 "$cli" "$out" --example
 ```
 
 ## Follow a real investigation
+
+Choose from available native tools, plugins, MCP operations or public documents for each question. No server, provider or personal key is required. Record the original source separately from the access path. A ranked search can reveal an overlooked paper without establishing the author's complete bibliography.
+
+The [scope review](academic-lab-summarizer/references/review.md#decide-whether-to-deliver) distinguishes completed, limited, interim and failed investigations from file validation. Full investigations cover career, research, papers, methods, team, funding and openings. For a narrower question, set `investigation_scope` in the input, for example `["notice"]`. Keep a dated answer or the reason for stopping in each lead's `public_note`. Unfinished questions call for another useful check or an explicit handoff.
 
 Start with the [workflow](academic-lab-summarizer/SKILL.md), [input format and recovery](academic-lab-summarizer/references/input.md) and [discipline guides](academic-lab-summarizer/references/disciplines/index.md). Keep the three modules together. They share one entry point.
 

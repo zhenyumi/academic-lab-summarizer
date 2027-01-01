@@ -6,7 +6,7 @@ Apply [Privacy before every request](../../SKILL.md#privacy-before-every-request
 
 ## Build and inspect
 
-Use the paths and build command from the [main workflow](../../SKILL.md). Start this review after a successful build. A `partial` result permits a report with explicit gaps. Check each warning before delivery.
+Use the paths and build command from the [main workflow](../../SKILL.md). Check each audit warning. A validated report can still be an unfinished investigation. Compare `lab_profile.json` → `investigation` with the [requested questions](../../references/review.md#decide-whether-to-deliver). Continue useful checks before delivery. Explain the effect of remaining limits in the brief and relevant sections.
 
 | Check | What to inspect |
 |---|---|
@@ -49,7 +49,7 @@ Attach `methods` to current `research_direction`, `facility`, `pi_info` rows or 
 
 Read `position_signal` rows by role and requisition. Use the same `position_id` across updates and distinct IDs for jobs sharing a page. Preserve `posted_date`, `application_deadline`, `last_verified_date`, `application_method` and `funding_requirement`. Use full calendar dates only. Check closures, explicit negatives and expired deadlines before asserting availability. Review `classification_reason` and `prior_observations`.
 
-Treat legacy signals as triage only. Read the complete announcement. Use [notice review](../../references/review.md) for dated status. Never turn an original count into current availability. Require an identified role, substantive recruitment evidence and either an unexpired deadline or an application route verified on `as_of`. “Open until filled” requires verification. Conditional funding and incomplete notices may be `likely_opening`. A generic invitation cannot confirm a role. `closed_or_past`, `unknown` and `none` mean different things. Keep the overall and postdoctoral signals separate.
+Treat legacy signals as triage only. Read the complete announcement. Use [notice review](../../references/review.md) for dated status. Never turn an original count into current availability. To say applications are being accepted, verify the specific role, full notice and public application route on `as_of` without submitting anything. A future deadline alone cannot establish this. Conditional funding and incomplete notices may be `likely_opening`. A generic invitation cannot confirm a role. `closed_or_past`, `unknown` and `none` mean different things. Keep the overall and postdoctoral signals separate.
 
 ### Funding
 

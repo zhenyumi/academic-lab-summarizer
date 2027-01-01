@@ -1,5 +1,13 @@
 # Single-group reports and evidence review
 
+## V4.1 scope and access review
+
+Keep technical audits distinct from the reader's questions. Follow useful evidence across available public routes, record actual scope and keep delivery decisions tied to current evidence. A tool need not be installed for the workflow to function. Use the existing offline pipeline and preserve older reports.
+
+Test focused and full requests, anonymous and explicitly authorized operations, duplicate discoveries, interrupted pagination, alternative funding sources and changed evidence. Compare the brief, corresponding topics and standalone export. An extra tool alone must never raise the grade.
+
+## Earlier milestones
+
 Baseline `28f2a0c` passed 141 offline tests. Keep one portable entry point, the internal modules, existing CLI and private workspaces. Use only fictional records for development. Never commit saved investigations, personal details, credentials or user preferences.
 
 ## Maintenance scope after layout 3

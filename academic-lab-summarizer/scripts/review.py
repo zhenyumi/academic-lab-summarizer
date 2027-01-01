@@ -302,6 +302,9 @@ def _reading_views(profile, positions, resolved, zh):
         if short:
             index.append(dict(row, text=short))
 
+    check = profile.get("investigation")
+    if check:
+        add("调查进度" if zh else "Investigation", check["summary"], "coverage", short=check["summary"])
     if resolved["stale"]:
         msg = "部分依据已变化，旧结论暂停采用。" if zh else "Changed evidence. Earlier conclusions withheld."
         add("待复核" if zh else "Review pending", msg, "coverage", short=msg)
