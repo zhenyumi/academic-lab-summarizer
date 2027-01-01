@@ -17,7 +17,7 @@ Use `python3 "$cli" "$out" --prepare-dossier-review` after gathering the minimum
 - Keep generated `version`, `lab_id`, `sources` and evidence date. The source table maps stable keys to content stamps. Use the exact key for a finding. For a reading, remove only the first `work:` prefix. Source keys may include `site:1`, `work:doi:10.0000/example.1` or `grant:EX-01`. Only eligible works with sources can support readings.
 - The file-level `reviewer` defaults to `agent`. Use `independent` only for a separate check or `confirmed` only for explicit user confirmation. Neither replaces evidence. No names. Override `as_of` and `reviewer` on individual items when needed. Never forward-date an entire file to hide stale items.
 - After changes, repeat preparation. It prints new or changed source keys and current stamps without overwriting your work. Re-read **every claim using that key** before updating its stamp. Missing or changed sources and expired time-sensitive claims are excluded and flagged. For a superseding notice revisit all related findings, including older ones. Never bind a new version by copying an unrelated stamp.
-- For a preprint that later becomes a journal paper, verify the link, dates and changes. Update the key only after rechecking the version. A change to a numeric candidate ID alone is harmless.
+- For a preprint that later becomes a journal paper, verify the link, dates and changes. Update the key only after rechecking the version. Renumbering alone is harmless. Changed credits or supplied publication passages can invalidate a reading even when the DOI stays the same.
 
 ## Choose the next check
 
@@ -94,4 +94,10 @@ Keep verified awards in `funding_records.jsonl`. Record attempts separately in `
 
 ## Before returning the result
 
-For each important claim, open the cited passage and check the subject, date, exact qualifier and scope. Compare it with the strongest plausible counterexample. Trace a correction from its original input through the brief, relevant section, evidence link and selected index. If support fails, narrow the claim, show the conflict or move it to questions. State how far you got. A useful partial investigation is different from a failed validation. Never bypass errors by changing audit values. Restore only from clean working inputs. Use the newest validated standalone reader for a private handoff. Legacy copies remain readable and may lack replayable evidence.
+Use the same check for any subject. Start with a detail that could change the answer.
+
+- **Evidence to report.** From the source passage, find the fact and its necessary conditions in the relevant topic. Check what happened to unique details after grouping versions. Keep distinct unanswered questions when they need different evidence.
+- **Report to evidence.** Read the brief, index or card in isolation. Could a reader infer more than the original supports? Check the linked passage and a plausible counterexample. For example, “no significant association observed” does not establish “no association”. A byline can establish credit but cannot establish a numerical result.
+- **Correct once.** Amend the underlying observation or review. Rebuild, then check the affected views and citations. If the evidence falls short, narrow the claim or leave the question open.
+
+Work one item at a time when needed. No extra form is required. Focus on consequential statements, conflicts and surprising findings. The scripts check bindings and consistency. Only a reading of the evidence can establish meaning. State whether review was independent or a self-check.

@@ -325,6 +325,14 @@ def _check_observations(directory, sample, plan, raw, curated, evidence, audit, 
     indexed = {row["candidate_id"]: row for row in raw}
     merged, _ = runner["deduplicate_candidates"](raw)
     by_work = {p["work_id"]: p for p in merged}
+    versions = {(p["candidate_id"], runner["_version_id"](indexed[i]), indexed[i]["publication_type"])
+                for p in merged for i in p["source_candidate_ids"]}
+    for row in evidence:
+        if "source_version" in row and (row["candidate_id"], row["source_version"], row.get("source_kind")) not in versions:
+            errors.append("Publication evidence is attached to the wrong version. Recheck the source.")
+    check_credits = "authorship_version" in curated
+    if check_credits and (type(curated["authorship_version"]) is not int or curated["authorship_version"] != 1):
+        errors.append("Unsupported authorship_version in publications.curated.json")
     for pub in curated["publications"]:
         cid = pub["candidate_id"]
         expected = by_work.get(pub.get("work_id"))
@@ -355,14 +363,23 @@ def _check_observations(directory, sample, plan, raw, curated, evidence, audit, 
                 errors.append(f"Candidate {cid} requires review of project timing")
         sources = [indexed[key] for key in pub.get("source_candidate_ids", [cid])]
         excluded = pub["match_tier"] == "rejected" and pub.get("author_identity") == "rejected"
-        if any(runner["_pi_absent"](row, lab["pi_name"]) for row in sources) and not excluded:
+        absent = any(runner["_pi_absent"](row, lab["pi_name"]) for row in sources)
+        if absent and not excluded:
             errors.append(f"Candidate {cid} must exclude the PI based on a complete author list")
+        # Historical snapshots predate separate rank and role fields. Check every
+        # new work against raw evidence, even if both derived fields were deleted.
+        if check_credits or "author_rank" in pub or "author_roles" in pub:
+            identity = "rejected" if absent else runner["_classify"](dict(expected), lab)[0]
+            credits = runner["_pi_authorship"](expected, lab["pi_name"], identity)
+            for field in credits.keys() | {"author_rank", "author_roles"}:
+                if (field in pub) != (field in credits) or json.dumps(pub.get(field)) != json.dumps(credits.get(field)):
+                    errors.append(f"Candidate {cid} has unsupported {field}. Rebuild from source observations.")
         if pub.get("team_only"):
             version_id = runner["_version_id"]
             team = runner["team_source"]([r for r in sources if version_id(r) == version_id(pub)], lab)
             if (not team or not excluded or pub["team_only"] is not True or pub.get("reviewed") is not True
                     or any(pub.get(field) for field in ("pi_is_senior_author", "corresponding_author",
-                                                        "co_corresponding_author"))
+                                                        "co_corresponding_author", "author_roles", "author_rank"))
                     or pub.get("author_position") != "unknown"
                     or any(pub.get(field) != team[field] for field in
                            ("research_stage", "lab_contribution", "authors", "match_evidence"))):

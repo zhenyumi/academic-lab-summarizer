@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import runpy
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime
 import json
 import re
@@ -12,6 +14,27 @@ from pathlib import Path
 _REVIEW = runpy.run_path(str(Path(__file__).resolve().parents[3] / "scripts" / "review.py"))
 _FORMAT = runpy.run_path(str(Path(__file__).with_name("dossier_sections.py")))
 _READING = runpy.run_path(str(Path(__file__).with_name("publication_reading.py")))
+
+_LEGACY_EXCERPTS = ContextVar("legacy_excerpts", default=False)
+
+
+@contextmanager
+def legacy_excerpts():
+    """Reproduce the original clipping rules only when verifying archived reports."""
+    token = _LEGACY_EXCERPTS.set(True)
+    try:
+        yield
+    finally:
+        _LEGACY_EXCERPTS.reset(token)
+
+
+def _source_text(text: str, legacy_limit: int, *, ellipsis=False) -> str:
+    """Keep the whole supplied observation, including qualifications after punctuation."""
+    if not _LEGACY_EXCERPTS.get() or len(text) <= legacy_limit:
+        return text
+    if ellipsis:
+        return text[:legacy_limit - 3].rstrip() + "..."
+    return text[:legacy_limit]
 
 
 def read_json(path: Path) -> dict:
@@ -645,7 +668,7 @@ def extract_research_summary(site_evidence: list[dict]) -> str:
         for ev in site_evidence if ev.get("claim_type") == "research_direction" and _current_site(ev)
     ]
     text = " ".join(snippets[:2])
-    return text if len(text) <= 450 else text[:447].rstrip() + "..."
+    return _source_text(text, 450, ellipsis=True)
 
 
 def _member_role(label: str) -> str:
@@ -712,7 +735,7 @@ def extract_team_summary(site_evidence: list[dict]) -> dict:
             unresolved.append(person)
         elif "alumni" in kinds:
             alumni.append(person)
-            highlights.append(source["snippet"][:180])
+            highlights.append(_source_text(source["snippet"], 180))
         else:
             members.append(person)
             counts[next(iter(roles), "other_members")] += 1
@@ -1117,7 +1140,8 @@ def build_funding_summary(
             continue
         ref = f"site:{ev['evidence_id']}"
         evidence_refs.append(ref)
-        site_funding_items.append({"evidence_ref": ref, "source_url": ev.get("source_url", ""), "snippet": snippet[:220]})
+        site_funding_items.append({"evidence_ref": ref, "source_url": ev.get("source_url", ""),
+                                   "snippet": _source_text(snippet, 220)})
 
     pub_ack_funders = {}
     for c in curated_list(curated):
@@ -1411,6 +1435,14 @@ def _split_sentences(text: str) -> list[str]:
     return sentences
 
 
+def _automatic_quote(abstract: str, sentence: str) -> str:
+    # A later sentence can qualify or retract an earlier one. Use sentence matches
+    # only as field hints, never as boundaries for the quote.
+    if _LEGACY_EXCERPTS.get():
+        return _source_text(sentence + "." if sentence else abstract, 250).strip()
+    return abstract
+
+
 def _build_publication_overview(candidate: dict, theme_name: str) -> dict:
     abstract = candidate.get("abstract", "")
     is_valid = _has_valid_abstract(candidate)
@@ -1422,8 +1454,14 @@ def _build_publication_overview(candidate: dict, theme_name: str) -> dict:
         "significance": "",
     }
     if is_valid:
+        if not _LEGACY_EXCERPTS.get():
+            abstract = " ".join(abstract.split())
+            # Budget one short extract in place of multiple 250-character fragments.
+            # Longer material stays at the source for review. Never copy a prefix.
+            if len(abstract) > 500:
+                return overview
         sentences = _split_sentences(abstract)
-        overview["one_line"] = (sentences[0] + "." if sentences else abstract)[:250].strip()
+        overview["one_line"] = _automatic_quote(abstract, sentences[0] if sentences else "")
         overview["key_finding"] = _extract_finding(abstract, sentences)
         overview["research_question"] = _extract_question(abstract, sentences)
         overview["methods"] = _extract_methods(abstract, sentences)
@@ -1438,18 +1476,18 @@ def _build_publication_overview(candidate: dict, theme_name: str) -> dict:
 def _extract_finding(abstract: str, sentences: list[str]) -> str:
     for s in sentences:
         if _FINDING_SIGNALS.search(s):
-            return (s + ".")[:250].strip()
+            return _automatic_quote(abstract, s)
     return ""
 
 
 def _extract_question(abstract: str, sentences: list[str]) -> str:
     for s in sentences:
         if _QUESTION_SIGNALS.search(s):
-            return (s + ".")[:250].strip()
+            return _automatic_quote(abstract, s)
     if len(sentences) > 2:
         for s in sentences[:3]:
             if any(w in s.lower() for w in ("unclear", "unknown", "gap", "limited", "little")):
-                return (s + ".")[:250].strip()
+                return _automatic_quote(abstract, s)
     return ""
 
 
@@ -1459,7 +1497,7 @@ def _extract_methods(abstract: str, sentences: list[str]) -> str:
         if _METHOD_SIGNALS.search(s):
             method_sentences.append(s)
     if method_sentences:
-        return (method_sentences[0] + ".")[:250].strip()
+        return _automatic_quote(abstract, method_sentences[0])
     return ""
 
 
@@ -1493,9 +1531,11 @@ def _publication_item(c: dict, theme: str, review: dict) -> dict:
         "publication_overview": overview,
         "evidence_refs": [f"pub:{c['candidate_id']}"],
     }
+    if not _LEGACY_EXCERPTS.get() and not review and has_text:
+        item["summary_source"]["extract_status"] = "intact" if overview["one_line"] else "source_only"
     for field in ("research_stage", "lab_contribution", "author_position", "corresponding_author",
                   "co_corresponding_author", "preprint_date", "preprint_doi", "pi_is_senior_author",
-                  "work_id", "doi", "authors"):
+                  "work_id", "doi", "authors", "author_rank", "author_roles"):
         if field in c:
             item[field] = c[field]
     for field in ("selection_reason", "locator", "selected"):
@@ -1598,7 +1638,9 @@ def enrich_important_publications_with_full_text(
                 "source_url": record.get("source_url", ""),
                 "retrieval_status": record.get("retrieval_status", "available"),
             }
-            source_candidate = dict(item, abstract=text)
+            source_candidate = dict(item, abstract=text) if _LEGACY_EXCERPTS.get() else {}
+            if not _LEGACY_EXCERPTS.get():
+                item["summary_source"]["extract_status"] = "source_only"
             item["publication_overview"] = _build_publication_overview(source_candidate, item.get("theme", ""))
             _READING["describe_fields"](item)
         else:
@@ -1779,6 +1821,7 @@ def build_report(
     fit_assessment: dict,
     lab_profile: dict,
     site_evidence: list[dict] | None = None,
+    pub_evidence=(),
 ) -> str:
     sections = _FORMAT["sections"](lab_profile, position_signals.get("signals", []))
     sources = evidence_urls(site_evidence or [], curated)
@@ -1786,11 +1829,23 @@ def build_report(
     modern = lab_profile.get("reading_layout") == 3
     zh = lab_profile.get("report_language") == "zh"
     citations = {}
+    primary = {c["candidate_id"]: c for c in curated_list(curated)} if modern else {}
+    bound = lab_profile.get("evidence_version") == 1
+    entries = _FORMAT["evidence_rows"](lab_profile, site_evidence or [], primary, pub_evidence) if bound else {}
 
-    def cite(url):
-        if not _FORMAT["web_url"](url):
+    def cite(key):
+        if key not in entries and not _FORMAT["web_url"](key):
             return ""
-        return "〔" + str(citations.setdefault(url, len(citations) + 1)) + "〕"
+        return "〔" + str(citations.setdefault(key, len(citations) + 1)) + "〕"
+
+    def markers(refs, urls=()):
+        if not bound:
+            return [cite(url) for url in dict.fromkeys([sources.get(r) for r in refs] + list(urls)) if url]
+        # A page can contain several independent observations. Only remove redundant links.
+        if any(ref not in entries for ref in refs):
+            raise ValueError("Unresolved report citation. Recheck evidence and work identity.")
+        shown = {url for ref in refs for _, url in entries[ref]}
+        return [cite(ref) for ref in dict.fromkeys(refs)] + [cite(u) for u in dict.fromkeys(urls) if u not in shown]
 
     def append_section(key):
         title, rows, empty = sections[key]
@@ -1801,8 +1856,7 @@ def build_report(
             links = [link(ref, sources.get(ref)) for ref in refs]
             links += [link("Source", url) for url in urls if url not in [sources.get(r) for r in refs]]
             if modern:
-                destinations = [sources.get(r) for r in refs] + list(urls)
-                links = [cite(url) for url in dict.fromkeys(destinations) if url]
+                links = markers(refs, urls)
             detail = f" — {body}" if body else ""
             lines.append((f"- **{heading}**{detail} " + " ".join(links)).rstrip())
         lines.append("")
@@ -1849,14 +1903,14 @@ def build_report(
             return f"{pub_types.get(status, status)} · {tiers.get(tier, tier)}"
         return f"{status.replace('_', ' ')} · {tier}"
 
-    primary = {c["candidate_id"]: c for c in curated_list(curated)} if modern else {}
     for pub in important:
         title = pub["title"]
         if modern:
             title = link(*_FORMAT["work_link"](primary[pub["candidate_id"]], zh))
         lines.append(f"- **{title}** ({pub.get('year', '?')}) [{publication_label(pub)}]")
         source = pub.get("summary_source") or {}
-        lines.append("  - " + link("来源" if zh else "Source", source.get("source_url")))
+        location = " " + " ".join(markers(pub["evidence_refs"])) if bound else ""
+        lines.append("  - " + link("来源" if zh else "Source", source.get("source_url")) + location)
         if pub.get("venue"):
             lines.append(f"  - {pub['venue']}")
         for label, value in _READING["publication_rows"](pub, language, compact=modern):
@@ -1905,10 +1959,13 @@ def build_report(
         lines.append("\n## " + ("来源与附注" if zh else "Sources and notes") + "\n")
         if lab_profile.get("research_summary") and not any(
                 b["text"] == lab_profile["research_summary"] for b in lab_profile.get("brief", [])):
-            refs = " ".join(cite(sources.get(r)) for r in lab_profile.get("research_refs", []))
+            refs = " ".join(markers(lab_profile.get("research_refs", [])))
             lines.append(("网站摘录　" if zh else "Website excerpt — ") + lab_profile["research_summary"] + " " + refs + "\n")
-        for url, number in citations.items():
-            lines.append(f"- 〔{number}〕 " + link(_FORMAT["url_label"](url), url))
+        for key, number in citations.items():
+            for i, (text, url) in enumerate(entries.get(key, [("", key)])):
+                prefix = "  - " if i else f"- 〔{number}〕 "
+                target = link(_FORMAT["url_label"](url), url) if _FORMAT["web_url"](url) else ""
+                lines.append(prefix + _FORMAT["join"](text, target))
         directory_ids = {c["candidate_id"] for c in current + ambiguous}
         for c in curated_list(curated):
             if c.get("match_tier") != "rejected" and c["candidate_id"] not in directory_ids:
@@ -2010,13 +2067,13 @@ def build_audit(
     for pub in important:
         title = pub.get("title") or ""
         if _is_erratum_or_correction(title):
-            corrections.append(title[:80])
+            corrections.append(_source_text(title, 80))
         kind = pub.get("article_kind", "unknown")
         if kind in ("review", "viewpoint") or (kind == "unknown" and _is_review_or_non_original(title)):
             reviews += 1
         if (isinstance(pub.get("year"), int) and
                 (pub["year"] > year or (pub["year"] < year - 5 and not pub.get("selected")))):
-            outdated.append(f"{title[:60]} ({pub['year']})")
+            outdated.append(f"{_source_text(title, 60)} ({pub['year']})")
         level = pub.get("evidence_level")
         if level in levels:
             levels[level] += 1
@@ -2081,6 +2138,7 @@ def derive_profile(
     inp: dict, site_evidence: list[dict], curated: dict, pub_evidence: list[dict],
     themes: dict, *, as_of: str, discipline: dict | None, funding_records: list[dict] | None,
     publication_audit: dict, plan: dict, review=None, funding_search_log=None, reading_layout=3,
+    evidence_version=1,
 ) -> tuple[dict, dict, dict]:
     """Generate source-derived values for both synthesis and independent replay."""
     lab_id, lab_name = inp["lab_id"], inp["lab_name"]
@@ -2089,8 +2147,10 @@ def derive_profile(
     language = inp.get("report_language", "en")
     if language not in ("en", "zh"):
         raise ValueError("report_language must be en or zh")
-    resolved = _REVIEW["resolve"](review, lab_id, as_of,
-        _REVIEW["catalog"](site_evidence, curated, funding_records, layout=reading_layout) if review is not None else {}, curated)
+    bindings = reading_layout == 3 and evidence_version == 1
+    sources = _REVIEW["catalog"](site_evidence, curated, funding_records, layout=reading_layout,
+                                 evidence=pub_evidence, bindings=bindings) if review is not None else {}
+    resolved = _REVIEW["resolve"](review, lab_id, as_of, sources, curated)
     position_signals = build_position_signals(site_evidence, lab_id, as_of=as_of)
     if reading_layout == 3 and funding_search_log:
         # An old negative search cannot establish coverage today. Retain its scope as a gap
@@ -2170,6 +2230,18 @@ def derive_profile(
         questions = [_FORMAT["ZH"].get(q, q) for q in questions]
         lab_profile["limitations"] = [_FORMAT["ZH"].get(q, q) for q in lab_profile["limitations"]]
     lab_profile["follow_up_questions"] = questions
+    if bindings:
+        lab_profile["evidence_version"] = 1
+        grants, grant_refs = {}, {}
+        for key, ref, row in _REVIEW["grant_rows"](funding_records):
+            grants[ref] = {"title": row.get("title") or row.get("funder"), "source_url": row["source_url"]}
+            grant_refs[key] = ref
+        if grants:
+            lab_profile["grant_sources"] = grants
+            lab_profile["funding_summary"]["evidence_refs"].extend(grants)
+            for award in lab_profile["funding_summary"]["timeline"]:
+                keys = (f"grant:{rid}" for rid in award["record_ids"])
+                award["evidence_refs"] = [grant_refs[key] for key in keys if key in grant_refs]
     if reading_layout == 3:
         if lab_profile.get("research_summary"):
             lab_profile["research_refs"] = [f"site:{row['evidence_id']}" for row in site_evidence
@@ -2185,6 +2257,10 @@ def derive_profile(
             position = original.get("author_position")
             if position:
                 record["author_position"] = position
+            if bindings:
+                for key in ("author_rank", "author_roles", "corresponding_author", "co_corresponding_author"):
+                    if key in original:
+                        record[key] = original[key]
         for work in lab_profile["important_publications"]:
             source = by_id[work["candidate_id"]]
             if source.get("preprint_date_status") == "conflict":
@@ -2260,7 +2336,7 @@ def main() -> int:
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         parser.error(f"Invalid profile evidence: {exc}")
     report = build_report(lab_name, pi_name, institution, curated, themes,
-                          position_signals, fit_assessment, lab_profile, site_evidence)
+                          position_signals, fit_assessment, lab_profile, site_evidence, pub_evidence)
     audit = build_audit(lab_id, site_evidence, pub_evidence, curated, themes,
                         position_signals, fit_assessment, lab_profile)
 

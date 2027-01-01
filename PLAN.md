@@ -2,7 +2,18 @@
 
 Baseline `28f2a0c` passed 141 offline tests. Keep one portable entry point, the internal modules, existing CLI and private workspaces. Use only fictional records for development. Never commit saved investigations, personal details, credentials or user preferences.
 
-## Release checklist
+## Maintenance scope after layout 3
+
+Baseline `577093c` passed 173 synthetic tests. Keep the layout, public CLI and single entry point. Focus on reproducible losses during curation, summarization and export. Keep investigation order and the stopping decision with the agent.
+
+- Verify explicit authorship credits against the same version as the byline. Preserve multiple supported roles without inferring leadership.
+- Keep qualifications with short excerpts. Direct readers to the original when a safe short extract is unavailable.
+- Keep observations and their destinations together, including shared pages and awards. Review both the input and the shortest standalone conclusion.
+- Run the regression suite, all four example validators and a mixed-history export. Reopen development for reproducible defects, recurring problems across independent tasks, privacy risks or material factual errors.
+
+New curated records and reports carry separate authorship and evidence markers. Old snapshots remain read-only. Recheck stale review keys after an upgrade before adopting new source stamps. Do not copy a new stamp over an old interpretation without checking the original.
+
+## Layout 3 release checklist
 
 - [x] Preserve previous reports. Replay the earlier layout for compatible snapshots. Generate the new index and brief independently from the same profile.
 - [x] Give readers a short index, an opening brief, one primary section per finding and a source appendix. Preserve material qualifications and support navigation in both directions. Keep working notes separate.

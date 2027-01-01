@@ -1,6 +1,11 @@
 """Reading notes keyed to curated works, shared by the report and audit."""
 from __future__ import annotations
 
+from pathlib import Path
+import runpy
+
+_authorship = runpy.run_path(str(Path(__file__).with_name("dossier_sections.py")))["authorship_label"]
+
 
 LEVELS = ("metadata_only", "abstract_excerpt", "abstract", "partial_text", "full_text")
 KINDS = ("original", "viewpoint", "review", "unknown")
@@ -134,7 +139,9 @@ def publication_rows(pub: dict, language: str = "en", *, compact=False) -> list[
         authorship.append(label("co_corresponding"))
     elif pub.get("corresponding_author") is True and pub.get("author_position") != "corresponding":
         authorship.append(label("corresponding"))
-    add("PI authorship", "PI 署名", " · ".join(authorship))
+    role = (_authorship(pub, zh) if "author_rank" in pub or "author_roles" in pub
+            else " · ".join(authorship))
+    add("PI authorship", "PI 署名", role or label("unknown"))
     add("Preprint", "预印本", " · ".join(filter(None, [pub.get("preprint_date"), pub.get("preprint_doi")])))
     if pub.get("preprint_date_status") == "conflict":
         add("Preprint date", "预印本日期", "来源冲突，日期待核" if zh else "Conflicting dates, verification pending")
@@ -142,10 +149,23 @@ def publication_rows(pub: dict, language: str = "en", *, compact=False) -> list[
     add("Reason for selection", "入选理由", pub.get("selection_reason"))
     add("Research theme", "研究主题", pub.get("theme"))
     overview = pub.get("publication_overview", {})
-    if pub.get("reading_level") == "unreviewed" and pub.get("filled_fields"):
-        add("Summary basis", "概述依据", "自动摘录，未经复核" if zh else "Automated extracts, unverified")
-    for key in ("one_line", *overview_fields(pub.get("article_kind")), "limitations"):
-        add(*_LABELS[key], overview.get(key))
+    source = pub.get("summary_source") or {}
+    automatic = source.get("extract_status") if pub.get("reading_level") == "unreviewed" else None
+    if automatic == "intact":
+        # Several field hints may point to the same passage. Quote it only once.
+        add("Unverified extract", "未经复核的摘录", overview["one_line"])
+    elif automatic == "source_only":
+        if source.get("source_url"):
+            add("Follow-up", "待核实", "请打开来源核对结果及适用范围。" if zh else
+                "Open the linked source to check the results and their scope.")
+        else:
+            add("Follow-up", "待核实", "请查阅原文核对结果及适用范围。" if zh else
+                "Check the results and their scope in the original work.")
+    else:
+        if pub.get("reading_level") == "unreviewed" and pub.get("filled_fields"):
+            add("Summary basis", "概述依据", "自动摘录，未经复核" if zh else "Automated extracts, unverified")
+        for key in ("one_line", *overview_fields(pub.get("article_kind")), "limitations"):
+            add(*_LABELS[key], overview.get(key))
     if pub.get("evidence_gaps"):
         gaps = [_LABELS[k][zh] for k in pub["evidence_gaps"] if k in _LABELS]
         if compact and pub.get("access_level") == "metadata_only":

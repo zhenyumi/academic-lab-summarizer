@@ -24,6 +24,32 @@ def period(record, start="start", end="end"):
     return f"{record.get(start) or '?'} – {record.get(end) or '?'}"
 
 
+def authorship_label(item, zh=False):
+    """Show byline order and documented credits once each in both reading views."""
+    rank = item.get("author_rank")
+    roles = set(item.get("author_roles", ()))
+    roles.add(item.get("author_position"))
+    if item.get("co_corresponding_author") is True:
+        roles.add("co_corresponding")
+    if item.get("corresponding_author") is True:
+        roles.add("corresponding")
+    if "co_corresponding" in roles:
+        roles.discard("corresponding")
+    if "co_first" in roles:
+        roles.difference_update(("first", "middle", "last"))
+    labels = {
+        "first": ("First author", "第一作者"), "middle": ("Middle author", "中间作者"),
+        "last": ("Last author", "末位作者"), "co_first": ("Co-first author", "共同第一作者"),
+        "equal_contribution": ("Equal contribution", "同等贡献"),
+        "corresponding": ("Corresponding author", "通讯作者"),
+        "co_corresponding": ("Co-corresponding author", "共同通讯作者"),
+    }
+    parts = [label[zh] for role, label in labels.items() if role in roles]
+    if rank and not (rank == 1 and "first" in roles):
+        parts.append(f"署名第 {rank} 位" if zh else f"Byline position {rank}")
+    return join(*parts)
+
+
 def sections(profile, positions):
     result = {}
     modern = profile.get("reading_layout") == 3
@@ -95,7 +121,9 @@ def sections(profile, positions):
         preprint = join(item.get("preprint_date"), item.get("preprint_doi"))
         if modern:
             role = item.get("author_position", "")
-            if zh:
+            if profile.get("evidence_version") or "author_rank" in item or "author_roles" in item:
+                role = authorship_label(item, zh)
+            elif zh:
                 role = {"first": "第一作者", "last": "末位作者", "middle": "中间作者",
                         "co_first": "共同第一作者", "corresponding": "通讯作者"}.get(role, role)
             add(join(item.get("year"), item.get("research_stage"), item["title"]),
@@ -200,7 +228,7 @@ def sections(profile, positions):
                   f'PI role — {item.get("pi_role") or "unknown"}'), amount,
                  "Records " + ", ".join(map(str, item["record_ids"])) if item.get("record_ids") and not modern else "",
                  *item.get("issues", [])),
-            urls=item.get("source_urls", []))
+            refs=item.get("evidence_refs", []), urls=item.get("source_urls", []))
     for item in funding.get("site_funding_signals", []):
         add("Website mention", item.get("snippet"), [item["evidence_ref"]])
     for item in funding.get("publication_acknowledged_funders", []):
@@ -286,6 +314,37 @@ def work_link(work, zh=False):
     if url:
         title = ("来源列表 · " if zh else "Source listing · ") + title
     return title, url
+
+
+def evidence_rows(profile, sites, works, observations):
+    """Each reference owns ordered (description, URL) pairs, including shared pages."""
+    zh = profile.get("report_language") == "zh"
+    rows = {f'site:{s["evidence_id"]}': [(s.get("snippet") or "", s.get("source_url"))] for s in sites}
+    observed = {r["candidate_id"] for r in observations}
+    for cid, work in works.items():
+        if work.get("match_tier") == "rejected" or (work.get("match_tier") == "ambiguous" and cid not in observed):
+            continue
+        title, url = work_link(work, zh)
+        items = rows[f"pub:{cid}"] = [(title, url)]
+        if work.get("source_url") and work["source_url"] != url:
+            items.append(("归属来源" if zh else "Attribution", work["source_url"]))
+    for paper in profile.get("important_publications", []):
+        key = f'pub:{paper["candidate_id"]}'
+        if key in rows and paper.get("locator"):
+            label = ("阅读位置 · " if zh else "Reading location · ") + paper["locator"]
+            rows[key].append((label, paper["summary_source"].get("source_url")))
+    for entry in observations:
+        key = f'pub:{entry["candidate_id"]}'
+        if key in rows:
+            label = entry.get("description") or ""
+            if entry.get("source_kind") == "preprint":
+                label = join("预印本" if zh else "Preprint", label)
+            pair = (label, entry.get("source_url"))
+            if pair not in rows[key]:
+                rows[key].append(pair)
+    for ref, grant in profile.get("grant_sources", {}).items():
+        rows[ref] = [(grant.get("title") or "", grant["source_url"])]
+    return rows
 
 
 def resource_links(work, zh=False):

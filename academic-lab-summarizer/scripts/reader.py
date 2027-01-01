@@ -166,6 +166,8 @@ class _Page(HTMLParser):
             self.in_brief = True
         if tag in ("dt", "dd") and (self.in_article or self.in_brief):
             self.cell = []
+            if self.in_brief and tag == "dd":
+                self.brief_refs.append([])
             cells = self.entries[-1][2] if self.in_article else self.brief_cells
             cells.append((tag, self.cell))
         if tag == "h3" and fields.get("id", "").startswith("paper-"):
@@ -175,7 +177,9 @@ class _Page(HTMLParser):
         if tag == "a" and fields.get("class") == "ref":
             self.in_ref = True
             if self.in_brief:
-                self.brief_refs.append(fields.get("href"))
+                if self.cell is None or self.brief_cells[-1][0] != "dd":
+                    raise ValueError("Misplaced reader summary citation.")
+                self.brief_refs[-1].append(fields.get("href"))
         if "data-work" in fields or "data-resource" in fields:
             key = (fields.get("data-work"), fields.get("data-resource"))
             if tag != "a" or not key[0] or self.current_work != key[0] or key in self.work_links:
@@ -238,7 +242,8 @@ class _Page(HTMLParser):
             if links != [item["href"], item["markdown_href"]]:
                 raise ValueError("Reader index points to the wrong version.")
         elif item.get("reading_layout") == 3:
-            expected_refs = ["#evidence-" + r.replace(":", "-") for b in rows for r in b.get("evidence_refs", [])]
+            expected_refs = [["#evidence-" + r.replace(":", "-") for r in b.get("evidence_refs", [])]
+                             for b in rows]
             if expected_refs != self.brief_refs:
                 raise ValueError("Reader summary citations differ from the selected report.")
             actual = {k: ("".join(text), url) for k, (text, url) in self.work_links.items()}
@@ -350,6 +355,11 @@ def _render(folder, metadata, identity, current, prefix):
     markdown = (artifacts / "report.md").read_text(encoding="utf-8-sig")
     _check_markdown(markdown, allowed, refs)
     document = BUILDER["render_snapshot"](artifacts, markdown, profile, manifest, checked, reader=True)
+    if profile.get("evidence_version"):
+        parser = validator["ReportLinks"]()
+        parser.feed(document)
+        parser.close()
+        parser.check_sources(artifacts, profile)
     if snapshot(artifacts) != checked:
         raise ValueError("Snapshot changed during export. Retry from a stable workspace.")
     label = profile["lab_name"]

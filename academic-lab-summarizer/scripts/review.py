@@ -23,7 +23,14 @@ def plain(value):
             and not any(mark in value for mark in ("](", "<script", "://")))
 
 
-def catalog(site, curated, funding, *, layout=3):
+def grant_rows(funding):
+    """Keep private record keys out of public anchors, even when two awards share a URL."""
+    for number, row in enumerate(funding or (), 1):
+        if row.get("record_id") and row.get("source_url"):
+            yield "grant:" + str(row["record_id"]), f"grant:{number}", row
+
+
+def catalog(site, curated, funding, *, layout=3, evidence=(), bindings=True):
     """Return stable key -> (content stamp, current reference, URL, date-sensitive)."""
     rows = {}
 
@@ -53,6 +60,14 @@ def catalog(site, curated, funding, *, layout=3):
             data = sorted(notices[posting_id(row)], key=lambda v: v["evidence_id"])
         add(key, data, key, row["source_url"], row.get("claim_type") in
             ("position_signal", "funding_signal", "lab_member", "alumni"))
+    # A reviewed work also depends on its supplied evidence. Ignore display IDs,
+    # row order and generated matching rationales when comparing observations.
+    observations = {}
+    if bindings:
+        for row in evidence:
+            if not row.get("generated"):
+                fields = {k: v for k, v in row.items() if k not in ("lab_id", "candidate_id", "evidence_id")}
+                observations.setdefault(row["candidate_id"], set()).add(json.dumps(fields, sort_keys=True))
     for work in curated.get("publications", curated.get("candidates", [])):
         if (not work.get("work_id") or not work.get("source_url")
                 or work.get("match_tier") not in ("confirmed", "likely")):
@@ -67,11 +82,14 @@ def catalog(site, curated, funding, *, layout=3):
                       "resources", "published_doi", "author_position", "corresponding_author",
                       "co_corresponding_author", "version_id", "article_kind", "source_validation_status", "publication_notice")
             keys += tuple(k for k in extras if k in work)
-        add("work:" + work["work_id"], {k: work.get(k) for k in keys},
-            f"pub:{work['candidate_id']}", work["source_url"])
-    for row in funding or []:
-        if row.get("record_id") and row.get("source_url"):
-            add("grant:" + str(row["record_id"]), row, None, row["source_url"], True)
+        record = {k: work.get(k) for k in keys}
+        if bindings:
+            record.update({k: work[k] for k in ("author_rank", "author_roles") if k in work})
+            if work["candidate_id"] in observations:
+                record["observations"] = sorted(observations[work["candidate_id"]])
+        add("work:" + work["work_id"], record, f"pub:{work['candidate_id']}", work["source_url"])
+    for key, ref, row in grant_rows(funding):
+        add(key, row, ref if bindings else None, row["source_url"], True)
     return rows
 
 
@@ -337,6 +355,8 @@ def _reading_views(profile, positions, resolved, zh):
     for row in highlighted[:2]:
         section = row.get("section", "findings")
         text = row.get("takeaway") or row["finding"]
+        if profile.get("evidence_version") and row["kind"] == "inference":
+            text = ("推断 · " if zh else "Inference · ") + text
         if row.get("limitations"):
             text += (" · 限制　" if zh else " · Limit — ") + row["limitations"]
         if len(text) > (125 if zh else 270):

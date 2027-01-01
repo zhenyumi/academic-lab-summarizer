@@ -407,6 +407,32 @@ def _merge_funding_acks(existing: list[Any], incoming: list[Any]) -> list[Any]:
     return merged
 
 
+_ROLE_FLAGS = {
+    "co_first": "co_first_author", "equal_contribution": "equal_contribution",
+    "corresponding": "corresponding_author", "co_corresponding": "co_corresponding_author",
+}
+
+
+def _author_roles(*records):
+    """Keep only explicit PI credits, in a stable order independent of the source."""
+    roles, denied = set(), set()
+    for record in records:
+        for source in (record, record["match_evidence"]):
+            stated = source.get("author_roles", [])
+            if not isinstance(stated, list) or any(
+                    not isinstance(r, str) or r not in _ROLE_FLAGS for r in stated):
+                raise ValueError("author_roles must list documented authorship roles")
+            roles.update(stated)
+            for role, flag in _ROLE_FLAGS.items():
+                if source.get(flag) is False:
+                    denied.add(role)
+                if source.get(flag) is True or source.get("author_position") == role:
+                    roles.add(role)
+    if roles & denied or ("co_corresponding" in roles and "corresponding" in denied):
+        raise ValueError("Conflicting authorship credits. Check the byline and author notes.")
+    return [role for role in _ROLE_FLAGS if role in roles]
+
+
 def _merge_candidate_pair(primary: dict[str, Any], secondary: dict[str, Any]) -> dict[str, Any]:
     """Merge duplicate candidate records across sources, preferring richer metadata."""
     p_type = primary.get("publication_type", "unknown")
@@ -432,12 +458,14 @@ def _merge_candidate_pair(primary: dict[str, Any], secondary: dict[str, Any]) ->
         if same_version and not merged.get(field) and secondary.get(field):
             merged[field] = secondary[field]
 
-    if same_version and len(secondary.get("authors") or []) > len(merged.get("authors") or []):
-        merged["authors"] = secondary["authors"]
-
     # Do not let a positive hit override a conflicting identity or a review.
     me_a = dict(merged.get("match_evidence") or {})
     me_b = dict(secondary.get("match_evidence") or {})
+    if same_version and len(secondary.get("authors") or []) > len(merged.get("authors") or []):
+        merged["authors"] = secondary["authors"]
+        me_a.pop("authors_truncated", None)
+        if "authors_truncated" in me_b:
+            me_a["authors_truncated"] = me_b["authors_truncated"]
     aff_a = me_a.get("affiliation_match", "unknown")
     aff_b = me_b.get("affiliation_match", "unknown")
     if same_version and _AFFILIATION_RANK.get(aff_b, 0) > _AFFILIATION_RANK.get(aff_a, 0):
@@ -453,10 +481,19 @@ def _merge_candidate_pair(primary: dict[str, Any], secondary: dict[str, Any]) ->
     for key in ("topic_overlap", "coauthor_overlap", "lab_page_overlap"):
         if same_version and me_b.get(key) is True:
             me_a[key] = True
-    if same_version:
-        for key in ("author_position", "corresponding_author", "co_corresponding_author"):
-            if key not in me_a and key in me_b:
-                me_a[key] = me_b[key]
+    if same_version and _version_id(primary) == _version_id(secondary):
+        for key in ("author_position", "author_rank", *_ROLE_FLAGS.values()):
+            value = me_b.get(key, secondary.get(key))
+            current = me_a.get(key, primary.get(key))
+            if key == "author_rank" and current is not None and value is not None and current != value:
+                raise ValueError("Conflicting author_rank for the same version")
+            if current in (None, "unknown") and value is not None:
+                me_a[key] = value
+        if me_b.get("alphabetical_authorship") is True:
+            me_a["alphabetical_authorship"] = True
+        roles = _author_roles(primary, secondary)
+        if roles:
+            me_a["author_roles"] = roles
     for key in ("research_stage", "lab_contribution"):
         a, b = primary.get(key, "unknown"), secondary.get(key, "unknown")
         if not same_version and (key == "lab_contribution" or b == "current_lab"):
@@ -591,17 +628,53 @@ def team_source(sources, lab):
     return None
 
 
-def _infer_pi_author_position(authors, pi_name, match_evidence):
-    explicit = match_evidence.get("author_position")
-    if explicit in ("first", "last", "middle"):
-        return explicit
+def _pi_author_rank(authors, pi_name, match_evidence):
+    """Return one-based byline order. Shared credit cannot determine numeric rank."""
+    rank = match_evidence.get("author_rank")
+    if rank is not None and (type(rank) is not int or rank < 1):
+        raise ValueError("author_rank must be a positive integer")
     indices = _pi_indices(authors, pi_name) or _pi_indices(authors, match_evidence.get("verified_alias"))
     if len(indices) != 1 or match_evidence.get("authors_truncated"):
+        return rank
+    if rank is not None and rank != indices[0] + 1:
+        raise ValueError("author_rank disagrees with the author list")
+    return indices[0] + 1
+
+
+def _infer_pi_author_position(authors, pi_name, match_evidence):
+    explicit = match_evidence.get("author_position")
+    if explicit in ("first", "last", "middle", "co_first"):
+        return explicit
+    rank = _pi_author_rank(authors, pi_name, match_evidence)
+    if rank is None or match_evidence.get("authors_truncated"):
         return "unknown"
-    index = indices[0]
-    if index == 0:
+    if rank == 1:
         return "first"
-    return "last" if index == len(authors) - 1 else "middle"
+    if rank > len(authors):
+        return "unknown"
+    return "last" if rank == len(authors) else "middle"
+
+
+def _pi_authorship(row, pi_name, identity):
+    fields = dict(author_position="unknown", corresponding_author=None,
+                  co_corresponding_author=None, pi_is_senior_author=False)
+    if identity != "confirmed" or row.get("source_validation_status") in ("unverified", "unavailable", "mismatch"):
+        return fields
+    evidence = {**row, **row["match_evidence"]}
+    authors = row.get("authors", [])
+    rank = _pi_author_rank(authors, pi_name, evidence)
+    roles = _author_roles(row)
+    if rank is not None:
+        fields["author_rank"] = rank
+    if roles:
+        fields["author_roles"] = roles
+    pos = "co_first" if "co_first" in roles else _infer_pi_author_position(authors, pi_name, evidence)
+    co = True if "co_corresponding" in roles else evidence.get("co_corresponding_author")
+    corresponding = True if co is True or "corresponding" in roles else evidence.get("corresponding_author")
+    fields.update(author_position=pos, corresponding_author=corresponding, co_corresponding_author=co,
+                  pi_is_senior_author=corresponding is True or (
+                      pos == "last" and not evidence.get("alphabetical_authorship")))
+    return fields
 
 
 STAGES = {"phd", "postdoc", "previous_lab", "current_lab", "cross_stage", "unknown"}
@@ -951,7 +1024,7 @@ def build_curated_and_themes(
     pi_name = input_data.get("pi_name", "")
     tier_counts = {"confirmed": 0, "likely": 0, "ambiguous": 0, "rejected": 0}
 
-    observations = {row["candidate_id"]: row for row in source_rows or []}
+    observations = {row["candidate_id"]: row for row in source_rows or candidates}
     curated_pubs = []
     for c in candidates:
         if "source_candidate_ids" not in c:
@@ -971,32 +1044,21 @@ def build_curated_and_themes(
                 tier = c["match_tier"]
             rationale = c.get("match_rationale") or rationale
         tier_counts[tier] += 1
-        me = c["match_evidence"]
-        pos = (_infer_pi_author_position(c.get("authors", []), pi_name, me)
-               if identity == "confirmed" else "unknown")
-        co_corresponding = me.get("co_corresponding_author", c.get("co_corresponding_author"))
-        corresponding = me.get("corresponding_author", c.get("corresponding_author"))
-        if me.get("author_position") == "corresponding" or co_corresponding is True:
-            corresponding = True
         # Version links, method annotations, provenance and any agent review travel
         # together with the selected record. Do not overwrite the raw observation.
         pub_entry = dict(c)
-        pub_entry.pop("team_only", None)
+        for key in ("team_only", "author_rank", "author_roles", "co_first_author", "equal_contribution"):
+            pub_entry.pop(key, None)
         if team:
             pub_entry["team_only"] = True
             pub_entry["reviewed"] = True
             pub_entry["match_evidence"] = dict(team["match_evidence"])
             pub_entry["authors"] = team["authors"]
-            corresponding = co_corresponding = None
         pub_entry.update({
             "author_identity": identity, "match_tier": tier, "match_rationale": rationale,
             "research_stage": (team or c).get("research_stage", "unknown"),
             "lab_contribution": (team or c).get("lab_contribution", "unknown"),
-            "author_position": pos, "corresponding_author": corresponding,
-            "co_corresponding_author": co_corresponding,
-            "pi_is_senior_author": identity == "confirmed" and (
-                corresponding is True or (pos == "last" and not me.get("alphabetical_authorship"))
-            ),
+            **_pi_authorship(c, pi_name, identity if not team else "rejected"),
             "abstract": "" if candidate_needs_abstract(c) else c["abstract"],
         })
         # Keep a short excerpt without promoting it to a complete abstract.
@@ -1006,7 +1068,7 @@ def build_curated_and_themes(
             pub_entry["abstract_excerpt"] = excerpt
         curated_pubs.append(pub_entry)
 
-    curated = {"lab_id": lab_id, "publications": curated_pubs, "tier_counts": tier_counts}
+    curated = {"lab_id": lab_id, "authorship_version": 1, "publications": curated_pubs, "tier_counts": tier_counts}
 
     theme_profile = build_theme_profile(curated, site_evidence or [], theme_review)
 
@@ -1014,13 +1076,19 @@ def build_curated_and_themes(
     mapped = {origin: c["candidate_id"] for c in curated_pubs
               for origin in c.get("source_candidate_ids", [c["candidate_id"]])}
     mismatches = {r["candidate_id"] for r in curated_pubs if r.get("source_validation_status") == "mismatch"}
+    # Display IDs change when a preprint gains a journal version or inputs are
+    # reordered. Resolve supplied passages to their original version first.
+    versions = {_version_id(source): cid for cid, source in observations.items()}
     for row in evidence_rows:
-        if mapped.get(row.get("candidate_id")) in mismatches:
+        origin = versions.get(row["source_version"]) if "source_version" in row else row.get("candidate_id")
+        if mapped.get(origin) in mismatches:
             continue
-        if row.get("candidate_id") not in mapped:
-            raise ValueError("Unresolved candidate in supplied evidence")
+        if origin not in mapped or origin not in observations:
+            raise ValueError("Unresolved candidate in supplied evidence. Recheck the source version.")
+        source = observations[origin]
         publication_evidence.append(dict(row, lab_id=lab_id, evidence_id=len(publication_evidence) + 1,
-                                         candidate_id=mapped[row["candidate_id"]]))
+                                         source_version=_version_id(source), source_kind=source["publication_type"],
+                                         candidate_id=mapped[origin]))
     for c in curated_pubs:
         publication_evidence.append({
             "evidence_id": len(publication_evidence) + 1, "lab_id": lab_id,
@@ -1168,11 +1236,20 @@ def run(input_path: Path, output_dir: Path, fixture_dir: Path | None = None) -> 
 
     supplied = [e for e in evidence_in if not e.get("generated")]
     if source.resolve() == output_dir.resolve() and prior:
-        # Avoid carrying evidence onto a different paper if raw IDs changed.
-        old_ids = {c["candidate_id"]: c.get("work_id") or _work_id(c) for c in prior.get("publications", [])}
-        active = {c["work_id"]: c["candidate_id"] for c in deduped}
-        supplied = [dict(e, candidate_id=active[old_ids[e["candidate_id"]]]) for e in supplied
-                    if old_ids.get(e["candidate_id"]) in active]
+        # Upgrade earlier records without silently losing a passage on refresh.
+        old_ids = {c["candidate_id"]: _version_id(c) for c in prior.get("publications", [])}
+        active_versions = {_version_id(row) for row in raw}
+        retained = []
+        for entry in supplied:
+            if entry.get("candidate_id") in old_ids:
+                entry.setdefault("source_version", old_ids[entry["candidate_id"]])
+                if entry["source_version"] not in active_versions:
+                    continue
+            retained.append(entry)
+        if len(retained) != len(supplied):
+            print("Review gap: omitted passages from versions outside the current candidate set. "
+                  "Check the previous snapshot before restoring them.", file=sys.stderr)
+        supplied = retained
     curated, themes, evidence = build_curated_and_themes(deduped, supplied, lab, site, raw, review)
     for row in curated["publications"]:
         row["baseline_tier"] = row["match_tier"]

@@ -113,9 +113,11 @@ def recommend(profile, works, signals, review):
             hints[branch] = f"See {field} {number}. " + hints[branch]
         return True
 
+    # A closed search path cannot clear a stale review of changed evidence.
+    if profile.get("pending_review"):
+        return "review", hints["review"]
+
     def options():
-        if profile.get("pending_review"):
-            yield "review"
         for item in leads:
             if item["status"] == "open":
                 yield item["branch"]

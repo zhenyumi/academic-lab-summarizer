@@ -37,6 +37,8 @@ def call(module: str, script: str, *args) -> None:
             text = text.splitlines()[-1]
         guide = (owner / "guide.md" if module else owner / "SKILL.md").relative_to(ROOT)
         raise ValueError(f"{script} failed. See {guide}.\n{text}")
+    if script == "run_publication_profile" and result.stderr.startswith("Review gap:"):
+        print("Review gap: earlier passages have no current version. Check the previous snapshot.")
 
 
 def run_workflow(folder: Path, prepare=None) -> dict:

@@ -1558,28 +1558,14 @@ def _reading_html(profile, positions, assessment, sites, evidence, works, curren
               "audits": tr("Audits and files", "校验与文件")}
     for key, (title, _, _) in sections.items():
         labels[key] = shared["localize"]("## " + title)[3:] if zh else title
-    source_rows = {f'site:{s["evidence_id"]}': s for s in sites}
-    sources = {ref: row.get("source_url") for ref, row in source_rows.items()}
-    for record in evidence:
-        cid = record["candidate_id"]
-        if works.get(cid, {}).get("match_tier") == "rejected":
-            continue
-        row = source_rows.setdefault(f"pub:{cid}", {"descriptions": [], "urls": []})
-        if record.get("description"):
-            row["descriptions"].append(record["description"])
-        if record.get("source_url"):
-            row["urls"].append(record["source_url"])
-    for cid, work in works.items():
-        if work.get("match_tier") != "rejected":
-            source_rows.setdefault(f"pub:{cid}", {"descriptions": [], "urls": []})
-            sources[f"pub:{cid}"] = work.get("source_url")
-
+    source_rows = shared["evidence_rows"](profile, sites, works, evidence)
+    source_types = {"site": tr("Site", "网页"), "pub": tr("Paper", "论文"), "grant": tr("Award", "资助")}
     origins = {}
     def cite(key, ref):
         if ref not in source_rows:
             return e(f"[{ref}]")
         prefix, number = ref.split(":")
-        name = tr("Site", "网页") if prefix == "site" else tr("Paper", "论文")
+        name = source_types[prefix]
         visits = origins.setdefault(ref, [])
         anchor = f'cite-{prefix}-{number}-{len(visits) + 1}'
         visits.append((anchor, key))
@@ -1589,7 +1575,7 @@ def _reading_html(profile, positions, assessment, sites, evidence, works, curren
     def references(key, refs, urls=()):
         refs = list(dict.fromkeys(refs))
         links = [cite(key, ref) for ref in refs]
-        shown = {sources.get(r) for r in refs}
+        shown = {url for ref in refs for _, url in source_rows.get(ref, ())}
         for url in dict.fromkeys(urls):
             if url not in shown and safe_public_url(url):
                 links.append(_external(shared["url_label"](url), url))
@@ -1709,21 +1695,11 @@ def _reading_html(profile, positions, assessment, sites, evidence, works, curren
     evidence_items = []
     for ref, row in source_rows.items():
         kind, number = ref.split(":")
-        if kind == "site":
-            name = tr("Site", "网页")
-            description = row.get("snippet")
-            urls = [row.get("source_url")]
-            detail = ""
-        else:
-            if ref not in origins and not row["descriptions"] and not row["urls"]:
-                continue
-            name = tr("Paper", "论文")
-            work = works.get(int(number)) or {}
-            description = " · ".join(dict.fromkeys(row["descriptions"]))
-            urls = [sources.get(ref), *row["urls"]]
-            detail = e(work.get("title"))
-        links = " · ".join(_external(shared["url_label"](url), url) for url in dict.fromkeys(urls)
-                           if safe_public_url(url))
+        name = source_types[kind]
+        details = []
+        for text, url in row:
+            target = _external(shared["url_label"](url), url) if safe_public_url(url) else ""
+            details.append(f'<p>{e(text)} {target}</p>')
         visits = origins.get(ref, [])
         returns = ""
         if visits:
@@ -1735,8 +1711,7 @@ def _reading_html(profile, positions, assessment, sites, evidence, works, curren
                 backlinks.append(f'<a href="#{e(anchor)}">{e(labels[key])}{suffix}</a>')
             returns = f'<div class="backlinks">{tr("Return to", "返回")} {" · ".join(backlinks)}</div>'
         evidence_items.append(f'<div class="source" id="evidence-{kind}-{e(number)}" tabindex="-1">'
-                              f'<strong>{name} {e(number)}</strong>{detail}<p>{e(description)}</p>'
-                              f'<div class="links">{links}</div>{returns}</div>')
+                              f'<strong>{name} {e(number)}</strong>{"".join(details)}{returns}</div>')
     add("evidence-sources", "".join(evidence_items) or f'<p>{tr("No sources recorded.", "未记录来源。")}</p>')
 
     if private is not None:
@@ -1803,7 +1778,7 @@ def render_snapshot(lab_summaries_dir, report_md, profile, manifest, checked_art
         assessment = read_json(lab_summaries_dir / "lab_summary_assessment.json", {})
         themes = read_json(lab_summaries_dir / "research_theme_profile.json", {})
         core = synthesis["build_report"](profile["lab_name"], profile["pi_name"], profile["institution"],
-                                         curated_data, themes, positions, assessment, profile, site_ev_items).rstrip()
+                                         curated_data, themes, positions, assessment, profile, site_ev_items, pub_ev_items).rstrip()
         if not report_md.startswith(core) or (report_md != core and report_md[len(core)] != "\n"):
             raise ValueError("Markdown differs from the checked report. Rebuild before rendering.")
         works = {row["candidate_id"]: row for row in _flatten_curated(curated_data)}

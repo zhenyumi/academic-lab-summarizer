@@ -45,7 +45,7 @@ Start with the [workflow](academic-lab-summarizer/SKILL.md), [input format and r
 
 Use `--check` for a disposable build and one suggested next check. Pursue a different lead if it matters more. Keep author searches separate from single-paper lookups. A successful build cannot establish coverage or scientific accuracy. Use `--prepare-review` for themes and `--prepare-dossier-review` for [findings, reading depth and handoff](academic-lab-summarizer/references/review.md). Set `report_language` to `zh` for Chinese presentation.
 
-Read the short index to choose a dated report. Its opening brief links to topic sections. Follow citations to their sources and back. The publication directory links works, versions and verified resources separately.
+Read the short index to choose a dated report. Its opening brief links to topic sections. Follow citations to their sources and back. The publication directory links works, versions and verified resources separately. Check each decisive passage against the report, then read the shortest claim against that passage. Recheck changed review keys before accepting new stamps.
 
 Rebuild after changes to evidence or review. Reserve `--finalize-only` for trailing editorial notes. Run `python3 "$cli" "$out" --export-reader` to produce standalone reading files and a checked ZIP. Add `--history` for compatible versions of this group. Resume from the private workspace. Never distribute the raw workspace or cross-group index.
 

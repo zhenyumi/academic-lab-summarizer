@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import hashlib
 from html.parser import HTMLParser
 from urllib.parse import unquote, urlsplit
@@ -10,7 +11,8 @@ import re
 import sys
 from pathlib import Path
 
-_HEADINGS = runpy.run_path(str(Path(__file__).with_name("dossier_sections.py")))["HEADINGS"]
+_FORMAT = runpy.run_path(str(Path(__file__).with_name("dossier_sections.py")))
+_HEADINGS = _FORMAT["HEADINGS"]
 _FIELDS = runpy.run_path(str(Path(__file__).with_name("publication_reading.py")))["overview_fields"]
 
 SIGNAL_STRENGTHS = {
@@ -244,6 +246,10 @@ class ReportLinks(HTMLParser):
         super().__init__()
         self.anchors = set()
         self.links = []
+        self.sources = {}
+        self.current_source = self.paragraph = None
+        self.in_link = False
+        self.citations, self.returns = {}, {}
 
     def handle_starttag(self, tag, attrs):
         values = dict(attrs)
@@ -251,6 +257,46 @@ class ReportLinks(HTMLParser):
             self.anchors.add(values["id"])
         if tag in ("link", "a") and values.get("href"):
             self.links.append(values["href"])
+        if tag == "div" and values.get("class") == "source":
+            self.current_source = values.get("id")
+            self.sources[self.current_source] = []
+        if tag == "p" and self.current_source:
+            self.paragraph = [[], []]
+            self.sources[self.current_source].append(self.paragraph)
+        if tag == "a":
+            self.in_link = True
+            href = values.get("href", "")
+            if self.paragraph is not None:
+                self.paragraph[1].append(href)
+            if values.get("class") == "ref":
+                self.citations["#" + values.get("id", "")] = href
+            if href.startswith("#cite-") and self.current_source:
+                self.returns[href] = "#" + self.current_source
+
+    def handle_data(self, data):
+        if self.paragraph is not None and not self.in_link:
+            self.paragraph[0].append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "a":
+            self.in_link = False
+        elif tag == "p":
+            self.paragraph = None
+        elif tag == "section":
+            self.current_source = None
+
+    def check_sources(self, artifacts, profile):
+        """An allowed URL can still be attached to the wrong passage or work."""
+        curated = load_json(artifacts / "publications.curated.json")
+        works = {r["candidate_id"]: r for r in curated.get("publications", curated.get("candidates", []))}
+        rows = _FORMAT["evidence_rows"](profile, read_jsonl(artifacts / "lab_site_evidence.jsonl"),
+                                        works, read_jsonl(artifacts / "publication_evidence.jsonl"))
+        expected = {"evidence-" + ref.replace(":", "-"):
+                    [(text.strip(), [url] if url else []) for text, url in pairs] for ref, pairs in rows.items()}
+        actual = {key: [("".join(text).strip(), urls) for text, urls in pairs]
+                  for key, pairs in self.sources.items()}
+        if actual != expected or self.citations != self.returns:
+            raise ValueError("A citation, source passage, destination or return link differs from the evidence.")
 
 
 def check_package_files(folder, metadata, errors):
@@ -284,6 +330,8 @@ def check_package_files(folder, metadata, errors):
     manifest = load_json(source)
     if (artifacts / "lab_profile.json").is_file():
         snapshot = load_json(artifacts / "lab_profile.json")
+        if snapshot.get("evidence_version"):
+            parser.check_sources(artifacts, snapshot)
         if "brief" in snapshot:
             for key in ("brief", "report_language", "reading_layout", "index_brief"):
                 if metadata.get(key) != snapshot.get(key):
@@ -378,6 +426,15 @@ def resolve_path(base: Path, name: str, sample_names: bool) -> Path | None:
 def _check_derived_data(data: dict, report: str, errors: list[str]) -> None:
     """Recompute claims from bound evidence and allow trailing editorial notes."""
     runner = runpy.run_path(str(Path(__file__).with_name("run_lab_profile_synthesis.py")))
+    version = data["lab_profile.json"].get("evidence_version", 0)
+    if type(version) is not int or version not in (0, 1):
+        errors.append("Unsupported evidence version. Preserve the original package.")
+        return
+    with (nullcontext() if version else runner["legacy_excerpts"]()):
+        _replay(runner, version, data, report, errors)
+
+
+def _replay(runner, version, data, report, errors):
     inputs = data["lab_summary_input.json"]
     website = data["lab_site_evidence.jsonl"]
     papers = data["publications.curated.json"]
@@ -406,7 +463,7 @@ def _check_derived_data(data: dict, report: str, errors: list[str]) -> None:
         discipline=data.get("discipline_context.json"), funding_records=data.get("funding_records.jsonl"),
         publication_audit=data.get("publication_audit.json", {}), plan=data.get("publication_search_plan.json", {}),
         review=data.get("dossier_review.json"), funding_search_log=data.get("funding_search_log.jsonl"),
-        reading_layout=layout,
+        reading_layout=layout, evidence_version=version,
     )
     for key in ("signals", "summary", "summary_zh", "as_of", "overall_position_signal", "postdoc_position_signal"):
         if signals.get(key) != expected_signals[key]:
@@ -450,7 +507,7 @@ def _check_derived_data(data: dict, report: str, errors: list[str]) -> None:
 
     generated = runner["build_report"](
         inputs["lab_name"], inputs["pi_name"], inputs["institution"], papers, topics,
-        expected_signals, expected_assessment, expected_profile, website)
+        expected_signals, expected_assessment, expected_profile, website, evidence)
     if not report.startswith(generated.rstrip()) or not (
             report[len(generated.rstrip()):].startswith("\n") or report == generated.rstrip()):
         errors.append("report.md: generated conclusions changed. Rebuild from reviewed inputs.")

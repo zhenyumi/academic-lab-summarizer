@@ -95,7 +95,8 @@ def prepare_dossier(directory: Path, staged: Path, before: dict):
                     yield json.loads(line)
 
     sources = review.catalog(rows("lab_site_evidence.jsonl"),
-                             read_json(staged / "publications.curated.json"), rows("funding_records.jsonl"))
+                             read_json(staged / "publications.curated.json"), rows("funding_records.jsonl"),
+                             evidence=rows("publication_evidence.jsonl"))
     seed = review.template(inputs, sources)
     path = directory / review.FILE
     if snapshot(directory) != before:
@@ -126,7 +127,9 @@ def next_step(staged):
     path = staged / review.FILE
     branch, hint = recommend(profile, works, signals, read_json(path) if path.exists() else {})
     print("Next:", f"[{branch}]", hint)
-    print("Use only safe public material. Skip blocked or repetitive paths. See references/review.md.")
+    print("Optional only. Use a safe public source or stop. See references/review.md.")
+    print("Self-check: trace a decisive passage into the report, then read the shortest claim "
+          "against its source. Keep the same qualifiers, version and scope.")
 
 
 def build(directory: Path, *, example: bool = False, finalize_only: bool = False, check: bool = False, prepare: bool = False):

@@ -75,6 +75,12 @@ On the matching raw candidate, optional `resources` entries use `kind` (`dataset
 3. **What did this group do?** Set `lab_contribution` to `led`, `co_led`, `collaboration`, `none` or `unknown`. Cross-stage work needs affirmative evidence of current participation. Keep source quotes and performer evidence for any `methods`. When the PI is absent, a single reviewed raw row can document a separate team contribution. Require `reviewed: true`, `current_lab`, an affirmative role, a complete author list excluding the PI, and both `match_evidence.team_contribution_url` and `match_evidence.team_contribution_quote`. The derived `team_only` entry earns no PI credit.
 4. **What support is documented?** Follow the [funding recipes](references/sources/funding/README.md). Keep publication `funding_acknowledgments` separate from verified awards. Save dated records, PI roles and URLs in `funding_records.jsonl`. Use an empty file for a verified empty search only. Leave it absent when funding could not be checked and record the gap. A grant alone cannot establish a funded job.
 
+Read the byline and footnotes for the cited version. In `match_evidence` use one-based `author_rank` if needed and `author_roles` for explicit credits. An untruncated byline with a single clear name match supplies the rank automatically. An equal-contribution note alone cannot establish shared first authorship. Omit unknown flags and resolve contradictory statements at the source. Supported roles are `co_first`, `equal_contribution`, `corresponding` and `co_corresponding`.
+
+~~~json
+{"author_rank":2,"author_roles":["co_first","co_corresponding"]}
+~~~
+
 ## 4. Build, inspect and review
 
 Return to the [main workflow](../../SKILL.md#review-build-and-deliver) to check and build the dossier. Then inspect the results.
